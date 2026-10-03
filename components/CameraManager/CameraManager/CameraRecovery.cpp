@@ -419,4 +419,21 @@ const char* CameraManager::injectFault(const char* kind)
     }
     return "unknown_kind";
 }
+
+int CameraManager::sensorRegister(const int reg, const bool write, const int mask, const int value)
+{
+    xSemaphoreTake(sensor_mutex, portMAX_DELAY);
+    int result = -1;
+    // Checked under the lock: a camera restart clears camera_sensor.
+    if (camera_sensor && camera_sensor->get_reg && camera_sensor->set_reg)
+    {
+        if (write)
+        {
+            camera_sensor->set_reg(camera_sensor, reg, mask, value);
+        }
+        result = camera_sensor->get_reg(camera_sensor, reg, 0xff);
+    }
+    xSemaphoreGive(sensor_mutex);
+    return result;
+}
 #endif

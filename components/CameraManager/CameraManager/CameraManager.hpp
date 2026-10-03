@@ -57,6 +57,8 @@ struct CameraGateState
     int timeout_frames_out = 0;
 };
 CameraGateState cameraGateState();
+// reset: start a new window after reading.
+CameraFrameStats cameraFrameStats(bool reset);
 #else
 __attribute__((always_inline)) static inline camera_fb_t* cameraAcquireFrame()
 {
@@ -71,6 +73,14 @@ __attribute__((always_inline)) static inline uint16_t cameraSensorPid()
     auto* sensor = esp_camera_sensor_get();
     return sensor ? sensor->id.PID : 0;
 }
+#endif
+
+#if CONFIG_CAMERA_TEST_HOOKS
+// CameraClockTrace.cpp: counts the edges on the XCLK pad for 2.5 s from now on.
+bool cameraClockTraceStart();
+std::vector<ClockTraceSegment> cameraClockTrace();
+// Rising edges on the VSYNC pad since the first call, counted without the camera driver.
+uint32_t cameraVsyncPadCount();
 #endif
 
 class CameraManager
@@ -102,6 +112,10 @@ class CameraManager
     {
         return status.pid;
     }
+    // CameraStatus.cpp: the clock generator as it is set, no camera access.
+    CameraClock clock() const;
+    // Reads the sensor's clock registers over SCCB; needs a running camera.
+    SensorClock sensorClock();
 #if CONFIG_CAMERA_POWER_CONTROL
     const CamLines& lines() const
     {
@@ -125,6 +139,8 @@ class CameraManager
 #if CONFIG_CAMERA_TEST_HOOKS
     // nullptr on success, otherwise the reason
     const char* injectFault(const char* kind);
+    // Returns a sensor register, written before under mask when write is set; -1: camera down.
+    int sensorRegister(int reg, bool write, int mask, int value);
 #endif
 #endif
 

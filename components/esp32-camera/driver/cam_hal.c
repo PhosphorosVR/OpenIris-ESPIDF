@@ -53,7 +53,7 @@ static int cam_verify_jpeg_soi(const uint8_t *inbuf, uint32_t length)
             return i;
         }
     }
-    ESP_LOGW(TAG, "NO-SOI");
+    CAM_STAT(no_soi); ESP_LOGW(TAG, "NO-SOI");
     return -1;
 }
 
@@ -106,7 +106,7 @@ void IRAM_ATTR ll_cam_send_event(cam_obj_t *cam, cam_event_t cam_event, BaseType
 {
     if (xQueueSendFromISR(cam->event_queue, (void *)&cam_event, HPTaskAwoken) != pdTRUE) {
         ll_cam_stop(cam);
-        cam->state = CAM_STATE_IDLE;
+        cam->state = CAM_STATE_IDLE; CAM_STAT(ev_ovf);
         ESP_CAMERA_ETS_PRINTF(DRAM_STR("cam_hal: EV-%s-OVF\r\n"), cam_event==CAM_IN_SUC_EOF_EVENT ? DRAM_STR("EOF") : DRAM_STR("VSYNC"));
     }
 }
@@ -128,11 +128,11 @@ static void cam_task(void *arg)
 
             case CAM_STATE_IDLE: {
                 if (cam_event == CAM_VSYNC_EVENT) {
-                    //DBG_PIN_SET(1);
+                    CAM_STAT(vsync); //DBG_PIN_SET(1);
                     if(cam_start_frame(&frame_pos)){
                         cam_obj->frames[frame_pos].fb.len = 0;
                         cam_obj->state = CAM_STATE_READ_BUF;
-                    }
+                    } else { CAM_STAT(no_buffer); }
                     cnt = 0;
                 }
             }
@@ -145,7 +145,7 @@ static void cam_task(void *arg)
                 if (cam_event == CAM_IN_SUC_EOF_EVENT) {
                     if(!cam_obj->psram_mode){
                         if (cam_obj->fb_size < (frame_buffer_event->len + pixels_per_dma)) {
-                            ESP_LOGW(TAG, "FB-OVF");
+                            CAM_STAT(fb_ovf); ESP_LOGW(TAG, "FB-OVF");
                             ll_cam_stop(cam_obj);
                             DBG_PIN_SET(0);
                             continue;
@@ -164,13 +164,13 @@ static void cam_task(void *arg)
 
                 } else if (cam_event == CAM_VSYNC_EVENT) {
                     //DBG_PIN_SET(1);
-                    ll_cam_stop(cam_obj);
+                    ll_cam_stop(cam_obj); CAM_STAT(vsync); CAM_STAT_IF(!cnt && cam_obj->jpeg_mode && !cam_obj->psram_mode, empty);
 
                     if (cnt || !cam_obj->jpeg_mode || cam_obj->psram_mode) {
                         if (cam_obj->jpeg_mode) {
                             if (!cam_obj->psram_mode) {
                                 if (cam_obj->fb_size < (frame_buffer_event->len + pixels_per_dma)) {
-                                    ESP_LOGW(TAG, "FB-OVF");
+                                    CAM_STAT(fb_ovf); ESP_LOGW(TAG, "FB-OVF");
                                     cnt--;
                                 } else {
                                     frame_buffer_event->len += ll_cam_memcpy(cam_obj,
@@ -196,7 +196,7 @@ static void cam_task(void *arg)
                                 ESP_LOGE(TAG, "FB-SIZE: %u != %u", frame_buffer_event->len, (unsigned) cam_obj->fb_size);
                             }
                         }
-                        //send frame
+                        CAM_STAT_IF(!cam_obj->frames[frame_pos].en, frames); //send frame
                         if(!cam_obj->frames[frame_pos].en && xQueueSend(cam_obj->frame_buffer_queue, (void *)&frame_buffer_event, 0) != pdTRUE) {
                             //pop frame buffer from the queue
                             camera_fb_t * fb2 = NULL;
@@ -207,7 +207,7 @@ static void cam_task(void *arg)
                                     ESP_LOGE(TAG, "FBQ-SND");
                                 }
                                 //free the popped buffer
-                                cam_give(fb2);
+                                cam_give(fb2); CAM_STAT(replaced);
                             } else {
                                 //queue is full and we could not pop a frame from it
                                 cam_obj->frames[frame_pos].en = 1;
@@ -217,7 +217,7 @@ static void cam_task(void *arg)
                     }
 
                     if(!cam_start_frame(&frame_pos)){
-                        cam_obj->state = CAM_STATE_IDLE;
+                        cam_obj->state = CAM_STATE_IDLE; CAM_STAT(no_buffer);
                     } else {
                         cam_obj->frames[frame_pos].fb.len = 0;
                     }
@@ -498,7 +498,7 @@ camera_fb_t *cam_take(TickType_t timeout)
                 dma_buffer->len = offset_e + sizeof(JPEG_EOI_MARKER);
                 return dma_buffer;
             } else {
-                ESP_LOGW(TAG, "NO-EOI");
+                CAM_STAT(no_eoi); ESP_LOGW(TAG, "NO-EOI");
                 cam_give(dma_buffer);
                 TickType_t ticks_spent = xTaskGetTickCount() - start;
                 if (ticks_spent >= timeout) {
@@ -512,7 +512,7 @@ camera_fb_t *cam_take(TickType_t timeout)
         }
         return dma_buffer;
     } else {
-        ESP_LOGW(TAG, "Failed to get the frame on time!");
+        CAM_STAT(timeouts); ESP_LOGW(TAG, "Failed to get the frame on time!");
 // #if CONFIG_IDF_TARGET_ESP32S3
 //         ll_cam_dma_print_state(cam_obj);
 // #endif
@@ -535,3 +535,12 @@ void cam_give_all(void) {
         cam_obj->frames[x].en = 1;
     }
 }
+
+#if CONFIG_CAMERA_STATUS
+camera_driver_stats_t g_cam_stats;
+
+void esp_camera_get_driver_stats(camera_driver_stats_t *out)
+{
+    *out = g_cam_stats;
+}
+#endif

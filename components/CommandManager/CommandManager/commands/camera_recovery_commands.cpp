@@ -74,6 +74,23 @@ CommandResult cameraTestFaultCommand(std::shared_ptr<DependencyRegistry> registr
         return CommandResult::getErrorResult("Camera manager unavailable");
     }
     const std::string kind = json["kind"].get<std::string>();
+    if (kind == "sensor_reg")
+    {
+        // Bench access to one sensor register; a restart of the camera undoes any write.
+        if (!json.contains("reg") || !json["reg"].is_number_integer() || (json.contains("value") && !json["value"].is_number_integer()) ||
+            (json.contains("mask") && !json["mask"].is_number_integer()))
+        {
+            return CommandResult::getErrorResult("reg, value and mask must be integers");
+        }
+        const int reg = json["reg"].get<int>();
+        const bool write = json.contains("value");
+        const int value = cameraManager->sensorRegister(reg, write, json.value("mask", 0xff), write ? json["value"].get<int>() : 0);
+        if (value < 0)
+        {
+            return CommandResult::getErrorResult({{"error", "camera_down"}, {"reg", reg}});
+        }
+        return CommandResult::getSuccessResult({{"reg", reg}, {"value", value}, {"written", write}});
+    }
     if (const char* error = cameraManager->injectFault(kind.c_str()))
     {
         return CommandResult::getErrorResult({{"error", error}, {"kind", kind}});

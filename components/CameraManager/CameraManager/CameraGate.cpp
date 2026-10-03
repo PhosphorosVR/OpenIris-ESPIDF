@@ -5,6 +5,7 @@
 
 #include <atomic>
 #include "CameraManager.hpp"
+#include "esp_timer.h"
 #include "freertos/event_groups.h"
 
 namespace
@@ -29,6 +30,27 @@ bool s_open = false;
 int s_in_driver = 0;                // consumers inside esp_camera_fb_get()
 camera_fb_t* s_out[kMaxOut] = {};  // frames handed out and not returned
 TickType_t s_out_since[kMaxOut] = {};
+int64_t s_out_us[kMaxOut] = {};
+
+// Frame statistics since the last reset, under s_lock.
+struct FrameAccumulator
+{
+    int64_t since_us = 0;
+    int64_t last_delivery_us = 0;  // 0: no delivery in this window yet
+    uint32_t delivered = 0;
+    uint32_t returned = 0;
+    uint32_t stale = 0;
+    uint32_t bytes_min = UINT32_MAX;
+    uint32_t bytes_max = 0;
+    uint64_t bytes_sum = 0;
+    uint32_t held_us_min = UINT32_MAX;
+    uint32_t held_us_max = 0;
+    uint64_t held_us_sum = 0;
+    uint32_t wait_us_max = 0;
+    uint64_t wait_us_sum = 0;
+    uint32_t interval_us_max = 0;
+};
+FrameAccumulator s_frames;
 ReclaimResult s_last_reclaim = ReclaimResult::None;
 uint32_t s_drain_timeouts = 0;
 uint32_t s_taken_back = 0;
@@ -78,8 +100,10 @@ bool enter()
 }
 
 // Leaves the driver; a delivered frame is recorded as out.
-void leave(camera_fb_t* fb)
+void leave(camera_fb_t* fb, const int64_t entered_us)
 {
+    const int64_t now_us = esp_timer_get_time();
+    const uint32_t bytes = fb ? fb->len : 0;
     portENTER_CRITICAL(&s_lock);
     if (s_in_driver > 0)
     {
@@ -93,9 +117,23 @@ void leave(camera_fb_t* fb)
             {
                 s_out[i] = fb;
                 s_out_since[i] = xTaskGetTickCount();
+                s_out_us[i] = now_us;
                 break;
             }
         }
+        const uint32_t wait_us = static_cast<uint32_t>(now_us - entered_us);
+        ++s_frames.delivered;
+        s_frames.bytes_min = bytes < s_frames.bytes_min ? bytes : s_frames.bytes_min;
+        s_frames.bytes_max = bytes > s_frames.bytes_max ? bytes : s_frames.bytes_max;
+        s_frames.bytes_sum += bytes;
+        s_frames.wait_us_max = wait_us > s_frames.wait_us_max ? wait_us : s_frames.wait_us_max;
+        s_frames.wait_us_sum += wait_us;
+        if (s_frames.last_delivery_us)
+        {
+            const uint32_t interval_us = static_cast<uint32_t>(now_us - s_frames.last_delivery_us);
+            s_frames.interval_us_max = interval_us > s_frames.interval_us_max ? interval_us : s_frames.interval_us_max;
+        }
+        s_frames.last_delivery_us = now_us;
     }
     portEXIT_CRITICAL(&s_lock);
 }
@@ -221,8 +259,9 @@ camera_fb_t* cameraAcquireFrame()
         notifyMissing();
         return nullptr;
     }
+    const int64_t entered_us = esp_timer_get_time();
     camera_fb_t* fb = esp_camera_fb_get();
-    leave(fb);
+    leave(fb, entered_us);
     if (!fb)
     {
         notifyMissing();
@@ -239,13 +278,26 @@ camera_fb_t* cameraAcquireFrame()
 void cameraReleaseFrame(camera_fb_t* fb)
 {
     bool out = false;
+    const int64_t now_us = esp_timer_get_time();
     portENTER_CRITICAL(&s_lock);
-    for (auto*& slot : s_out)
+    for (int i = 0; i < kMaxOut; ++i)
     {
-        if (fb && slot == fb)
+        if (fb && s_out[i] == fb)
         {
-            slot = nullptr;
+            s_out[i] = nullptr;
             out = true;
+            const int64_t out_us = now_us - s_out_us[i];
+            if (out_us >= kStaleMs * 1000LL)
+            {
+                // Left behind when the host stopped reading; not a transfer time.
+                ++s_frames.stale;
+                break;
+            }
+            const uint32_t held_us = static_cast<uint32_t>(out_us);
+            ++s_frames.returned;
+            s_frames.held_us_min = held_us < s_frames.held_us_min ? held_us : s_frames.held_us_min;
+            s_frames.held_us_max = held_us > s_frames.held_us_max ? held_us : s_frames.held_us_max;
+            s_frames.held_us_sum += held_us;
             break;
         }
     }
@@ -272,6 +324,41 @@ CameraGateState cameraGateState()
     state.timeout_frames_out = s_timeout_frames_out;
     portEXIT_CRITICAL(&s_lock);
     return state;
+}
+
+CameraFrameStats cameraFrameStats(const bool reset)
+{
+    const int64_t now_us = esp_timer_get_time();
+    portENTER_CRITICAL(&s_lock);
+    const FrameAccumulator acc = s_frames;
+    if (reset)
+    {
+        s_frames = FrameAccumulator{};
+        s_frames.since_us = now_us;
+    }
+    portEXIT_CRITICAL(&s_lock);
+
+    CameraFrameStats stats{};
+    stats.window_ms = static_cast<uint32_t>((now_us - acc.since_us) / 1000);
+    stats.delivered = acc.delivered;
+    stats.returned = acc.returned;
+    stats.stale = acc.stale;
+    stats.interval_us_max = acc.interval_us_max;
+    if (acc.delivered)
+    {
+        stats.bytes_min = acc.bytes_min;
+        stats.bytes_avg = static_cast<uint32_t>(acc.bytes_sum / acc.delivered);
+        stats.bytes_max = acc.bytes_max;
+        stats.wait_us_avg = static_cast<uint32_t>(acc.wait_us_sum / acc.delivered);
+        stats.wait_us_max = acc.wait_us_max;
+    }
+    if (acc.returned)
+    {
+        stats.held_us_min = acc.held_us_min;
+        stats.held_us_avg = static_cast<uint32_t>(acc.held_us_sum / acc.returned);
+        stats.held_us_max = acc.held_us_max;
+    }
+    return stats;
 }
 
 uint16_t cameraSensorPid()

@@ -11,6 +11,9 @@ endif()
 if(CONFIG_CAMERA_RECOVERY_ENABLE)
   list(APPEND camera_srcs "CameraManager/CameraGate.cpp" "CameraManager/CameraRecovery.cpp")
 endif()
+if(CONFIG_CAMERA_TEST_HOOKS)
+  list(APPEND camera_srcs "CameraManager/CameraClockTrace.cpp")
+endif()
 
 idf_component_register(SRCS ${camera_srcs}
   INCLUDE_DIRS "CameraManager"
@@ -28,4 +31,7 @@ if(CONFIG_CAMERA_POWER_CONTROL)
 endif()
 if(CONFIG_CAMERA_RAIL_SENSE)
   idf_component_optional_requires(PRIVATE esp_adc)
+endif()
+if(CONFIG_CAMERA_TEST_HOOKS)
+  idf_component_optional_requires(PRIVATE esp_driver_pcnt)
 endif()

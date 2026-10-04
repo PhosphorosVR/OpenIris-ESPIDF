@@ -12,6 +12,7 @@ CommandResult recoverCameraCommand(std::shared_ptr<DependencyRegistry> registry,
 
 #if CONFIG_CAMERA_TEST_HOOKS
 // {"kind": "hold_reset" | "sensor_standby"}: stops the frames to exercise the automatic recovery.
+// {"kind": "sensor_reg", "reg": n[, "value": v, "mask": m]}: reads, or writes and reads back, a sensor register.
 CommandResult cameraTestFaultCommand(std::shared_ptr<DependencyRegistry> registry, const nlohmann::json& json);
 #endif
 

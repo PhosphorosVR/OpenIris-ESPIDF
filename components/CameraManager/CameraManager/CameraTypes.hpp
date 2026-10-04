@@ -71,6 +71,50 @@ struct CameraStatus
     uint32_t frames_missing = 0;  // consumer requests that got no frame, since boot
 };
 
+// The camera clock as the hardware carries it, not as it was asked for. On the ESP32-S3
+// XCLK is 160 MHz divided by a whole number, so a request of 23 MHz yields 26.67 MHz.
+struct CameraClock
+{
+    uint32_t boot_hz = 0;           // Kconfig value the driver starts with
+    uint32_t requested_hz = 0;      // value the firmware asked for last
+    uint32_t actual_hz = 0;         // read back from the clock generator, 0: off or unknown
+    const char* source = "unknown";  // clock the generator divides
+    uint32_t source_hz = 0;
+    uint16_t div_num = 0;  // whole divider
+    uint8_t div_a = 0;     // fractional part b/a, 0/0: none
+    uint8_t div_b = 0;
+    bool pad_driven = false;  // XCLK pad routed to the generator and its output enabled
+    int8_t pad_drive = -1;    // drive capability 0..3, -1: unknown
+};
+
+// Sensor clock tree derived from the sensor's own registers and the real XCLK.
+struct SensorClock
+{
+    const char* failed = nullptr;  // nullptr: read, otherwise why not
+    uint16_t pid = 0;
+    uint8_t regs[6] = {};      // OV3660: 0x303a..0x303d, 0x3824, 0x460c; OV2640: CLKRC, R_DVP_SP
+    uint8_t reg_count = 0;
+    uint32_t vco_hz = 0;       // OV3660 only
+    uint32_t sysclk_hz = 0;    // OV3660: SYSCLK; OV2640: internal clock after CLKRC
+    uint32_t pclk_hz = 0;      // OV3660 only
+    uint16_t hts = 0;          // OV3660 only: total line length and frame height
+    uint16_t vts = 0;
+    uint32_t frame_period_us = 0;  // OV3660 only: hts * vts / sysclk
+};
+
+#if CONFIG_CAMERA_TEST_HOOKS
+// A stretch of the XCLK trace in which the measured frequency and the divider held.
+struct ClockTraceSegment
+{
+    uint32_t from_ms;  // since the trace started
+    uint32_t to_ms;
+    uint16_t khz_first;
+    uint16_t khz_min;  // counted on the pad, 10 ms windows
+    uint16_t khz_max;
+    uint16_t divider;  // clock generator setting at that time
+};
+#endif
+
 struct CycleRequest
 {
     RecoveryLevel level = RecoveryLevel::PowerCycle;
@@ -167,7 +211,41 @@ struct RecoveryStats
 };
 
 const char* recoveryRefusalName(RecoveryRefusal refusal);
+
+// What passed the frame gate since the last reset of these numbers. Tells a slow USB
+// transfer (held long) from a camera that delivers late (wait long).
+struct CameraFrameStats
+{
+    uint32_t window_ms = 0;     // time these numbers cover
+    uint32_t delivered = 0;     // frames handed to the consumer
+    uint32_t returned = 0;      // frames the consumer gave back in time
+    uint32_t stale = 0;         // given back late: the host had stopped reading
+    uint32_t bytes_min = 0;     // JPEG size
+    uint32_t bytes_avg = 0;
+    uint32_t bytes_max = 0;
+    uint32_t held_us_min = 0;   // consumer had the frame (UVC: the USB transfer)
+    uint32_t held_us_avg = 0;
+    uint32_t held_us_max = 0;
+    uint32_t wait_us_avg = 0;   // consumer waited in the driver for the frame
+    uint32_t wait_us_max = 0;
+    uint32_t interval_us_max = 0;  // longest time between two deliveries
+};
 #endif
+
+// Where the last panic happened. Addresses are resolved with the ELF of the same build:
+// xtensa-esp32s3-elf-addr2line -pfiaC -e build/blink.elf <addresses>
+constexpr int kPanicBacktraceDepth = 16;
+struct PanicInfo
+{
+    char reason[64];    // as the panic handler names it, or the abort message
+    char task[16];      // task that ran on the core
+    uint32_t cause;     // EXCCAUSE
+    uint32_t vaddr;     // EXCVADDR
+    uint32_t backtrace[kPanicBacktraceDepth];  // [0] is the faulting address
+    uint8_t depth;
+    uint8_t core;
+    uint32_t boots_ago;  // 0: the panic ended the run before this one
+};
 
 const char* cameraRunStateName(CameraRunState state);
 const char* resetReasonName(esp_reset_reason_t reason);

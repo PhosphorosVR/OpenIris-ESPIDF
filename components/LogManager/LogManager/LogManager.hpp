@@ -43,6 +43,7 @@ class LogManager
     void mountSpiffs();
     void rotateLogs();
     void flushPendingLogs();
+    void capture(const char* format, va_list args);
 
     static void flushTaskEntry(void* arg);
     void flushLoop();

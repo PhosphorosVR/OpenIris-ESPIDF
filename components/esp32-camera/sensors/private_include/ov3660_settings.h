@@ -269,6 +269,9 @@ static const DRAM_ATTR uint16_t sensor_fmt_jpeg[][2] = {
     {0x3002, 0x00},//0x1c to 0x00 !!!
     {0x3006, 0xff},//0xc3 to 0xff !!!
     {0x471c, 0x50},//0xd0 to 0x50 !!!
+    // VSYNC at the start of the frame. With the reset value (pulse at the end) the sensor
+    // omits the pulse when the JPEG ends close to a full 1024 byte line, and frames merge.
+    {0x471d, 0x02},
     {REGLIST_TAIL, 0x00}, // tail
 };
 

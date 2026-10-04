@@ -242,6 +242,26 @@ esp_err_t esp_camera_load_from_nvs(const char *key);
  */
 void esp_camera_return_all(void);
 
+#if CONFIG_CAMERA_STATUS
+/**
+ * @brief Driver counters since boot for the camera status, kept across esp_camera_deinit()
+ */
+typedef struct {
+    uint32_t vsync;     /*!< frame starts seen */
+    uint32_t frames;    /*!< frames completed */
+    uint32_t replaced;  /*!< completed, then overwritten by a newer one before a consumer took it */
+    uint32_t empty;     /*!< dropped: no data between two frame starts */
+    uint32_t no_soi;    /*!< dropped: no JPEG start */
+    uint32_t no_eoi;    /*!< dropped: no JPEG end */
+    uint32_t fb_ovf;    /*!< larger than the frame buffer */
+    uint32_t no_buffer; /*!< not captured: every frame buffer was in use */
+    uint32_t ev_ovf;    /*!< event queue overflows */
+    uint32_t timeouts;  /*!< a consumer got no frame in time */
+} camera_driver_stats_t;
+
+void esp_camera_get_driver_stats(camera_driver_stats_t *out);
+#endif
+
 
 #ifdef __cplusplus
 }

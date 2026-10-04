@@ -409,6 +409,12 @@ const char* CameraManager::injectFault(const char* kind)
         return "not_supported";
 #endif
     }
+    if (std::strcmp(kind, "fail_init") == 0)
+    {
+        // The next camera start reports a missing sensor without touching the driver.
+        fail_next_init = true;
+        return nullptr;
+    }
     if (std::strcmp(kind, "sensor_standby") == 0)
     {
         // SYSTEM CTROL0 bit 6, software power down (OV3660 DS p. 36): frames stop, SCCB stays up.
@@ -418,5 +424,22 @@ const char* CameraManager::injectFault(const char* kind)
         return ret == 0 ? nullptr : "sccb_failed";
     }
     return "unknown_kind";
+}
+
+int CameraManager::sensorRegister(const int reg, const bool write, const int mask, const int value)
+{
+    xSemaphoreTake(sensor_mutex, portMAX_DELAY);
+    int result = -1;
+    // Checked under the lock: a camera restart clears camera_sensor.
+    if (camera_sensor && camera_sensor->get_reg && camera_sensor->set_reg)
+    {
+        if (write)
+        {
+            camera_sensor->set_reg(camera_sensor, reg, mask, value);
+        }
+        result = camera_sensor->get_reg(camera_sensor, reg, 0xff);
+    }
+    xSemaphoreGive(sensor_mutex);
+    return result;
 }
 #endif

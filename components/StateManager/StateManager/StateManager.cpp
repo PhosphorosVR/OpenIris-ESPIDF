@@ -49,6 +49,20 @@ void StateManager::HandleUpdateState()
                 ledStreamState = LEDStates_e::CameraError;
                 xQueueSend(this->ledStateQueue, &ledStreamState, 10);
             }
+#if CONFIG_CAMERA_RECOVERY_ENABLE
+            // A later restart brought the camera back: end the error pattern and show the stream state again.
+            else if (this->camera_failed && this->camera_state == CameraState_e::Camera_Success)
+            {
+                ledStreamState = LEDStates_e::CameraRecovered;
+                xQueueSend(this->ledStateQueue, &ledStreamState, 10);
+                if (this->stream_seen)
+                {
+                    ledStreamState = this->stream_state == StreamState_e::Stream_ON ? LEDStates_e::LedStateStreaming : LEDStates_e::LedStateStoppedStreaming;
+                    xQueueSend(this->ledStateQueue, &ledStreamState, 10);
+                }
+            }
+            this->camera_failed = this->camera_state == CameraState_e::Camera_Error;
+#endif
 
             break;
         }
@@ -56,6 +70,9 @@ void StateManager::HandleUpdateState()
         case EventSource::STREAM:
         {
             this->stream_state = std::get<StreamState_e>(eventBuffer.value);
+#if CONFIG_CAMERA_RECOVERY_ENABLE
+            this->stream_seen = true;
+#endif
 
             if (this->stream_state == StreamState_e::Stream_ON)
             {

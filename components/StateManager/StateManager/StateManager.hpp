@@ -16,7 +16,10 @@ enum class LEDStates_e
     CameraError,               // Camera init / runtime failure - double blink pattern
     WiFiStateError,            // WiFi connection error - distinctive blink sequence
     WiFiStateConnecting,       // WiFi association / DHCP pending - slow blink
-    WiFiStateConnected         // WiFi connected (momentary confirmation burst)
+    WiFiStateConnected,        // WiFi connected (momentary confirmation burst)
+#if CONFIG_CAMERA_RECOVERY_ENABLE
+    CameraRecovered,           // Camera back after CameraError - ends the error pattern
+#endif
 };
 
 enum class WiFiState_e
@@ -86,6 +89,10 @@ class StateManager
     MDNSState_e mdns_state;
     CameraState_e camera_state;
     StreamState_e stream_state;
+#if CONFIG_CAMERA_RECOVERY_ENABLE
+    bool camera_failed = false;
+    bool stream_seen = false;
+#endif
 };
 
 // Lightweight helper to publish stream state changes to the shared event queue.

@@ -2,9 +2,18 @@
 #include <cstdio>
 #include "esp_heap_caps.h"
 #include "esp_timer.h"
+#if CONFIG_GENERAL_INCLUDE_UVC_MODE
+#include "usb_device_uvc.h"
+#endif
 
 namespace
 {
+// json.value() aborts on a value of the wrong type (no exceptions), so look first.
+bool flag(const nlohmann::json& json, const char* key, const bool fallback)
+{
+    return json.is_object() && json.contains(key) && json[key].is_boolean() ? json[key].get<bool>() : fallback;
+}
+
 nlohmann::json toJson(const RailPoint& point)
 {
     return nlohmann::json::array({point.t_us, point.mv[0], point.mv[1]});
@@ -190,9 +199,57 @@ CommandResult getCameraStatusCommand(std::shared_ptr<DependencyRegistry> registr
         {"at_timeout", {{"in_driver", gate.timeout_in_driver}, {"frames_out", gate.timeout_frames_out}}},
     };
 
+    // Since boot or the last reset_frames. held: the consumer had the frame (UVC: the USB
+    // transfer); wait: it waited in the driver for the frame. Triples are min, avg, max.
+    const CameraFrameStats frames = cameraFrameStats(flag(json, "reset_frames", false));
+    result["frames"] = {
+        {"window_ms", frames.window_ms},
+        {"delivered", frames.delivered},
+        {"returned", frames.returned},
+        {"stale", frames.stale},
+        {"bytes", {frames.bytes_min, frames.bytes_avg, frames.bytes_max}},
+        {"held_us", {frames.held_us_min, frames.held_us_avg, frames.held_us_max}},
+        {"wait_us", {frames.wait_us_avg, frames.wait_us_max}},
+        {"interval_us_max", frames.interval_us_max},
+    };
+
+    // Camera driver, since boot. vsync counts the sensor's frames whether or not anyone
+    // reads them; the others say why a frame did not reach the consumer.
+    camera_driver_stats_t driver{};
+    esp_camera_get_driver_stats(&driver);
+    result["driver"] = {
+        {"vsync", driver.vsync},       {"frames", driver.frames},       {"replaced", driver.replaced}, {"empty", driver.empty},
+        {"no_soi", driver.no_soi},     {"no_eoi", driver.no_eoi},       {"fb_ovf", driver.fb_ovf},     {"no_buffer", driver.no_buffer},
+        {"ev_ovf", driver.ev_ovf},     {"timeouts", driver.timeouts},
+    };
+#if CONFIG_CAMERA_TEST_HOOKS
+    result["driver"]["vsync_pad"] = cameraVsyncPadCount();
+#endif
+    // Where the last panic happened, kept across restarts until power is removed.
+    if (PanicInfo panic; cameraLastPanic(panic))
+    {
+        char address[12];
+        nlohmann::json backtrace = nlohmann::json::array();
+        for (int i = 0; i < panic.depth; ++i)
+        {
+            snprintf(address, sizeof(address), "0x%08lx", static_cast<unsigned long>(panic.backtrace[i]));
+            backtrace.push_back(address);
+        }
+        snprintf(address, sizeof(address), "0x%08lx", static_cast<unsigned long>(panic.vaddr));
+        result["last_panic"] = {{"reason", panic.reason}, {"task", panic.task},   {"core", panic.core},           {"cause", panic.cause},
+                                {"vaddr", address},       {"backtrace", backtrace}, {"boots_ago", panic.boots_ago}};
+    }
+#if CONFIG_GENERAL_INCLUDE_UVC_MODE
+    // USB bus events since boot. A suspend while the device is in use is worth a look.
+    uint32_t suspends = 0;
+    uint32_t resumes = 0;
+    uvc_usb_event_counts(&suspends, &resumes);
+    result["usb"] = {{"suspends", suspends}, {"resumes", resumes}};
+#endif
+
     // End of a test run: one WARN line, which the log manager's normal flush stores in the
     // persistent log. No flash write of its own.
-    if (json.value("persist", false))
+    if (flag(json, "persist", false))
     {
         uint32_t attempts = 0;
         uint32_t successes = 0;
@@ -234,6 +291,76 @@ CommandResult getCameraStatusCommand(std::shared_ptr<DependencyRegistry> registr
     (void)json;
 #endif
 
+    return CommandResult::getSuccessResult(result);
+}
+
+CommandResult getCameraClockCommand(std::shared_ptr<DependencyRegistry> registry, const nlohmann::json& json)
+{
+    const auto cameraManager = registry->resolve<CameraManager>(DependencyType::camera_manager);
+    if (!cameraManager)
+    {
+        return CommandResult::getErrorResult("Camera manager unavailable");
+    }
+
+    const CameraClock clock = cameraManager->clock();
+    auto result = nlohmann::json{
+        {"clock",
+         {
+             {"boot_hz", clock.boot_hz},
+             {"requested_hz", clock.requested_hz},
+             {"actual_hz", clock.actual_hz},
+             {"source", clock.source},
+             {"source_hz", clock.source_hz},
+             {"divider", clock.div_num},
+             {"div_b", clock.div_b},
+             {"div_a", clock.div_a},
+             {"pad_driven", clock.pad_driven},
+             {"pad_drive", clock.pad_drive},
+         }},
+    };
+
+#if CONFIG_CAMERA_TEST_HOOKS
+    // {"trace": "start"} counts the edges on the XCLK pad for the next 2.5 s; a later call
+    // returns what was counted as [from_ms, to_ms, kHz min, kHz max, divider].
+    if (json.is_object() && json.contains("trace") && json["trace"] == "start")
+    {
+        result["trace"] = cameraClockTraceStart() ? "started" : "unavailable";
+    }
+    else
+    {
+        auto trace = nlohmann::json::array();
+        for (const ClockTraceSegment& segment : cameraClockTrace())
+        {
+            trace.push_back({segment.from_ms, segment.to_ms, segment.khz_min, segment.khz_max, segment.divider});
+        }
+        result["trace"] = trace;
+    }
+#endif
+
+    // The sensor part reads over SCCB while the stream runs; {"sensor": false} skips it.
+    if (flag(json, "sensor", true))
+    {
+        const SensorClock sensor = cameraManager->sensorClock();
+        if (sensor.failed)
+        {
+            result["sensor"] = {{"pid", sensor.pid}, {"error", sensor.failed}};
+        }
+        else
+        {
+            auto regs = nlohmann::json::array();
+            for (int i = 0; i < sensor.reg_count; ++i)
+            {
+                regs.push_back(sensor.regs[i]);
+            }
+            // regs: OV3660 0x303a..0x303d, 0x3824, 0x460c; OV2640 CLKRC, R_DVP_SP
+            result["sensor"] = {
+                {"pid", sensor.pid},           {"regs", regs},
+                {"vco_hz", sensor.vco_hz},     {"sysclk_hz", sensor.sysclk_hz},
+                {"pclk_hz", sensor.pclk_hz},   {"hts", sensor.hts},
+                {"vts", sensor.vts},           {"frame_period_us", sensor.frame_period_us},
+            };
+        }
+    }
     return CommandResult::getSuccessResult(result);
 }
 

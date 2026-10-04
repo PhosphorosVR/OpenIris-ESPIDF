@@ -167,6 +167,14 @@ static void UVCStreamHelpers::camera_stop_cb(void* cb_ctx)
     SendStreamEvent(eventQueue, StreamState_e::Stream_OFF);
 }
 
+// The bus resumed and the host never closed the stream: go on where camera_stop_cb stopped.
+static void UVCStreamHelpers::camera_resume_cb(void* cb_ctx)
+{
+    (void)cb_ctx;
+    s_stopping.store(false);
+    SendStreamEvent(eventQueue, StreamState_e::Stream_ON);
+}
+
 static uvc_fb_t* UVCStreamHelpers::camera_fb_get_cb(void* cb_ctx)
 {
     auto* mgr = static_cast<UVCStreamManager*>(cb_ctx);
@@ -269,6 +277,7 @@ esp_err_t UVCStreamManager::setup()
         .fb_return_cb = UVCStreamHelpers::camera_fb_return_cb,
         .stop_cb = UVCStreamHelpers::camera_stop_cb,
         .cb_ctx = this,
+        .resume_cb = UVCStreamHelpers::camera_resume_cb,
     };
 
     esp_err_t ret = uvc_device_config(0, &config);

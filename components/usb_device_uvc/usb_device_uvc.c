@@ -17,6 +17,7 @@
 #endif
 #include "tusb.h"
 #include "usb_device_uvc.h"
+#include "usb_dcd_guard.h"
 #include "tusb/uvc_frame_config.h"
 
 static const char *TAG = "usbd_uvc";
@@ -48,6 +49,14 @@ typedef struct
 } uvc_device_t;
 
 static uvc_device_t s_uvc_device;
+
+// Written in the TinyUSB task only.
+static bool s_stream_stopped_by_suspend;
+static uint32_t s_suspend_count;
+static uint32_t s_resume_count;
+#if CONFIG_CAMERA_TEST_HOOKS
+static bool s_skip_sof_watch;
+#endif
 
 void uvc_select_frame_profile(bool use_320)
 {
@@ -116,14 +125,43 @@ void tud_suspend_cb(bool remote_wakeup_en)
     if (tud_video_n_streaming(0, 0) && s_uvc_device.user_config[0].stop_cb)
     {
         s_uvc_device.user_config[0].stop_cb(s_uvc_device.user_config[0].cb_ctx);
+        s_stream_stopped_by_suspend = true;
     }
-    ESP_LOGI(TAG, "Suspend");
+    ++s_suspend_count;
+    // The controller reports a suspend after 3 ms without bus activity. If the bus was not
+    // suspended, no resume follows: the stack would stay suspended and hold back the serial
+    // replies, and the stream would stay stopped. The next start-of-frame resumes instead.
+#if CONFIG_CAMERA_TEST_HOOKS
+    if (s_skip_sof_watch)
+    {
+        s_skip_sof_watch = false;
+        ESP_LOGW(TAG, "Suspend, not watching for SOF (test)");
+        return;
+    }
+#endif
+    uvc_usb_watch_for_sof();
+    ESP_LOGW(TAG, "Suspend");
 }
 
 // Invoked when usb bus is resumed
 void tud_resume_cb(void)
 {
-    ESP_LOGI(TAG, "Resume");
+    ++s_resume_count;
+    // The host did not close the stream, so nothing else would start it again.
+    if (s_stream_stopped_by_suspend && tud_video_n_streaming(0, 0) && s_uvc_device.user_config[0].resume_cb)
+    {
+        s_uvc_device.user_config[0].resume_cb(s_uvc_device.user_config[0].cb_ctx);
+    }
+    s_stream_stopped_by_suspend = false;
+    // A serial reply written while suspended was not sent and nothing else would send it.
+    tud_cdc_write_flush();
+    ESP_LOGW(TAG, "Resume");
+}
+
+void uvc_usb_event_counts(uint32_t *suspends, uint32_t *resumes)
+{
+    *suspends = s_suspend_count;
+    *resumes = s_resume_count;
 }
 
 #if (CFG_TUD_VIDEO)
@@ -137,6 +175,7 @@ static void video_task(void *arg)
     uint32_t frame_len = 0;
     uint32_t already_start = 0;
     uint32_t tx_busy = 0;
+    uint32_t capture_failing = 0;
     uint8_t *uvc_buffer = s_uvc_device.user_config[0].uvc_buffer;
     uint32_t uvc_buffer_size = s_uvc_device.user_config[0].uvc_buffer_size;
     uvc_fb_t *pic = NULL;
@@ -191,10 +230,16 @@ static void video_task(void *arg)
         if (pic)
         {
             ESP_LOGD(TAG, "Picture taken! Its size was: %zu bytes", pic->len);
+            capture_failing = 0;
         }
         else
         {
-            ESP_LOGE(TAG, "Failed to capture picture");
+            // Once per outage: during a camera restart this fails every 30 ms and would fill the log.
+            if (!capture_failing)
+            {
+                ESP_LOGE(TAG, "Failed to capture picture");
+                capture_failing = 1;
+            }
             vTaskDelay(pdMS_TO_TICKS(30));
             continue;
         }
@@ -303,7 +348,8 @@ esp_err_t uvc_device_init(void)
     }
 
     BaseType_t core_id = (CONFIG_UVC_TINYUSB_TASK_CORE < 0) ? tskNO_AFFINITY : CONFIG_UVC_TINYUSB_TASK_CORE;
-    xTaskCreatePinnedToCore(tusb_device_task, "TinyUSB", 4096, NULL, CONFIG_UVC_TINYUSB_TASK_PRIORITY, NULL, core_id);
+    // The stream start runs in this task, down to the sensor setup: 4096 left 680 bytes.
+    xTaskCreatePinnedToCore(tusb_device_task, "TinyUSB", 6144, NULL, CONFIG_UVC_TINYUSB_TASK_PRIORITY, NULL, core_id);
 #if (CFG_TUD_VIDEO)
     core_id = (CONFIG_UVC_CAM1_TASK_CORE < 0) ? tskNO_AFFINITY : CONFIG_UVC_CAM1_TASK_CORE;
     xTaskCreatePinnedToCore(video_task, "UVC", 4096, NULL, CONFIG_UVC_CAM1_TASK_PRIORITY, &s_uvc_device.uvc_task_hdl[0], core_id);
@@ -311,3 +357,41 @@ esp_err_t uvc_device_init(void)
     ESP_LOGI(TAG, "UVC Device Start, Version: %d.%d.%d", USB_DEVICE_UVC_VER_MAJOR, USB_DEVICE_UVC_VER_MINOR, USB_DEVICE_UVC_VER_PATCH);
     return ESP_OK;
 }
+
+#if CONFIG_CAMERA_TEST_HOOKS
+#include "device/dcd.h"
+#include "device/usbd_pvt.h"
+#include "soc/soc.h"
+
+#define UVC_USB_OTG_BASE 0x60080000UL  // the DWC2 core, as in tinyusb's dwc2_esp32.h
+
+// Test builds: the state of the device stack (part 0) and of the IN endpoints (parts 1 to 3),
+// read straight from the controller. Returns false when there is no such part.
+bool uvc_usb_state(int part, char *out, size_t size)
+{
+    const volatile uint32_t *reg = (const volatile uint32_t *)UVC_USB_OTG_BASE;
+    if (part == 0)
+    {
+        snprintf(out, size,
+                 "mounted=%d suspended=%d suspends=%" PRIu32 " resumes=%" PRIu32 " cdc_tx=%u gintmsk=%08" PRIx32 " gintsts=%08" PRIx32 " empmsk=%" PRIx32
+                 " daintmsk=%08" PRIx32 " dsts=%08" PRIx32,
+                 tud_mounted(), tud_suspended(), s_suspend_count, s_resume_count, (unsigned)(CFG_TUD_CDC_TX_BUFSIZE - tud_cdc_write_available()),
+                 reg[0x018 / 4], reg[0x014 / 4], reg[0x834 / 4], reg[0x81c / 4], reg[0x808 / 4]);
+        return true;
+    }
+    if (part > 3)
+    {
+        return false;
+    }
+    const volatile uint32_t *ep = reg + (0x900 + 0x20 * part) / 4;
+    snprintf(out, size, "ep%d in: ctl=%08" PRIx32 " int=%08" PRIx32 " tsiz=%08" PRIx32 " txfsts=%08" PRIx32 " busy=%d", part, ep[0], ep[2], ep[4], ep[6],
+             usbd_edpt_busy(0, 0x80 | part));
+    return true;
+}
+
+void uvc_usb_fake_suspend(bool watch_sof)
+{
+    s_skip_sof_watch = !watch_sof;
+    dcd_event_bus_signal(0, DCD_EVENT_SUSPEND, false);
+}
+#endif

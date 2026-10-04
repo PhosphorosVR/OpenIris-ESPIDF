@@ -79,6 +79,9 @@ enum class CommandType
 #if CONFIG_CAMERA_TEST_HOOKS
     CAMERA_TEST_FAULT,
 #endif
+#if CONFIG_CAMERA_STATUS
+    GET_CAMERA_CLOCK,
+#endif
 };
 
 class CommandManager

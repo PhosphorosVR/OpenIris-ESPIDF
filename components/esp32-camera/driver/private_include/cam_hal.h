@@ -16,6 +16,18 @@
 
 #include "esp_camera.h"
 
+#if CONFIG_CAMERA_STATUS
+// Counters for the camera status (esp_camera_get_driver_stats()). The macros go on existing
+// lines of cam_hal.c on purpose: CAM_CHECK embeds __LINE__, so a shifted line would change
+// the image of every board.
+extern camera_driver_stats_t g_cam_stats;
+#define CAM_STAT(field) (++g_cam_stats.field)
+#define CAM_STAT_IF(cond, field) do { if (cond) { ++g_cam_stats.field; } } while (0)
+#else
+#define CAM_STAT(field)
+#define CAM_STAT_IF(cond, field)
+#endif
+
 
 #ifdef __cplusplus
 extern "C" {

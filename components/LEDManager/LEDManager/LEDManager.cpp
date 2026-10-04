@@ -132,7 +132,7 @@ void LEDManager::displayCurrentPattern()
 void LEDManager::updateState(const LEDStates_e newState)
 {
     // If we've got an error state - that's it, keep repeating it indefinitely
-    if (ledStateMap[this->currentState].isError)
+    if (this->keepsErrorState(newState))
         return;
 
     // Alternative (recoverable error states):
@@ -218,9 +218,60 @@ void HandleLEDDisplayTask(void* pvParameter)
 
     while (true)
     {
+#if CONFIG_CAMERA_RECOVERY_ENABLE
+        ledManager->pollCameraRecovery();
+#endif
         ledManager->handleLED();
         const TickType_t delayTicks = pdMS_TO_TICKS(ledManager->getTimeToDelayFor());
         // Ensure at least 1 tick delay to yield CPU
         vTaskDelayUntil(&lastWakeTime, delayTicks > 0 ? delayTicks : 1);
     }
 }
+
+#if CONFIG_CAMERA_RECOVERY_ENABLE
+bool LEDManager::keepsErrorState(const LEDStates_e newState)
+{
+    if (!ledStateMap[this->currentState].isError)
+    {
+        return false;
+    }
+    if (this->currentState == LEDStates_e::CameraError && newState == LEDStates_e::CameraRecovered)
+    {
+        this->currentState = LEDStates_e::LedStateNone;
+        this->currentPatternIndex = 0;
+        this->finishedPattern = false;
+#if defined(CONFIG_LED_EXTERNAL_CONTROL) && defined(CONFIG_LED_EXTERNAL_AS_DEBUG)
+        // Back to the configured duty: the one stored when the error began may be out of date.
+        // Not through setExternalLEDDutyCycle(): its log line does not fit on this task's stack.
+        this->hasStoredExternalDuty = false;
+        ESP_ERROR_CHECK_WITHOUT_ABORT(ledc_set_duty(LEDC_LOW_SPEED_MODE, EXTERNAL_LED_CHANNEL, externalLedDutyFromPercent(this->getExternalLEDDutyCycle())));
+        ESP_ERROR_CHECK_WITHOUT_ABORT(ledc_update_duty(LEDC_LOW_SPEED_MODE, EXTERNAL_LED_CHANNEL));
+#endif
+    }
+    return true;
+}
+
+void LEDManager::pollCameraRecovery()
+{
+    if (this->currentState == LEDStates_e::CameraError && !this->finishedPattern && xQueueReceive(this->ledStateQueue, &buffer, 0))
+    {
+        this->updateState(buffer);
+    }
+}
+#endif
+
+#if CONFIG_CAMERA_TEST_HOOKS
+uint32_t LEDManager::externalDutyRaw() const
+{
+#ifdef CONFIG_LED_EXTERNAL_CONTROL
+    return ledc_get_duty(LEDC_LOW_SPEED_MODE, EXTERNAL_LED_CHANNEL);
+#else
+    return 0;
+#endif
+}
+
+bool LEDManager::inErrorPattern() const
+{
+    return ledStateMap.at(this->currentState).isError;
+}
+#endif

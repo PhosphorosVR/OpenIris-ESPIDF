@@ -1,6 +1,9 @@
 #include "camera_recovery_commands.hpp"
 #include <cstring>
 #include "camera_power_commands.hpp"
+#if CONFIG_CAMERA_TEST_HOOKS
+#include <LEDManager.hpp>
+#endif
 
 CommandResult recoverCameraCommand(std::shared_ptr<DependencyRegistry> registry, const nlohmann::json& json)
 {
@@ -74,6 +77,15 @@ CommandResult cameraTestFaultCommand(std::shared_ptr<DependencyRegistry> registr
         return CommandResult::getErrorResult("Camera manager unavailable");
     }
     const std::string kind = json["kind"].get<std::string>();
+    if (kind == "led_state")
+    {
+        const auto ledManager = registry->resolve<LEDManager>(DependencyType::led_manager);
+        if (!ledManager)
+        {
+            return CommandResult::getErrorResult("LED manager unavailable");
+        }
+        return CommandResult::getSuccessResult({{"duty_raw", ledManager->externalDutyRaw()}, {"error_pattern", ledManager->inErrorPattern()}});
+    }
     if (kind == "sensor_reg")
     {
         // Bench access to one sensor register; a restart of the camera undoes any write.

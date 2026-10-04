@@ -409,6 +409,12 @@ const char* CameraManager::injectFault(const char* kind)
         return "not_supported";
 #endif
     }
+    if (std::strcmp(kind, "fail_init") == 0)
+    {
+        // The next camera start reports a missing sensor without touching the driver.
+        fail_next_init = true;
+        return nullptr;
+    }
     if (std::strcmp(kind, "sensor_standby") == 0)
     {
         // SYSTEM CTROL0 bit 6, software power down (OV3660 DS p. 36): frames stop, SCCB stays up.

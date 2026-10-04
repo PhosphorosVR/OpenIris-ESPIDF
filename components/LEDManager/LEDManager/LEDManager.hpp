@@ -56,9 +56,24 @@ class LEDManager
     {
         return deviceConfig ? deviceConfig->getDeviceConfig().led_external_pwm_duty_cycle : 0;
     }
+#if CONFIG_CAMERA_RECOVERY_ENABLE
+    // Looks for the recovery at every step of the camera error pattern, not only at its end.
+    void pollCameraRecovery();
+#endif
+#if CONFIG_CAMERA_TEST_HOOKS
+    // Bench: what the illuminator output carries right now (raw duty) and whether an error pattern runs.
+    uint32_t externalDutyRaw() const;
+    bool inErrorPattern() const;
+#endif
 
    private:
     void toggleLED(bool state) const;
+    // An error pattern is final. With camera recovery, a recovered camera ends the camera error pattern.
+#if CONFIG_CAMERA_RECOVERY_ENABLE
+    bool keepsErrorState(LEDStates_e newState);
+#else
+    bool keepsErrorState(LEDStates_e) { return ledStateMap[this->currentState].isError; }
+#endif
     void displayCurrentPattern();
     void updateState(LEDStates_e newState);
 

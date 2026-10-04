@@ -272,7 +272,12 @@ bool CameraManager::setupCamera()
     this->setupCameraPinout();
     ESP_LOGI(CAMERA_MANAGER_TAG, "Initializing camera...");
 
+#if CONFIG_CAMERA_TEST_HOOKS
+    // Bench: one start fails the way a missing sensor does.
+    if (auto const hasCameraBeenInitialized = fail_next_init.exchange(false) ? ESP_ERR_NOT_FOUND : esp_camera_init(&config); hasCameraBeenInitialized == ESP_OK)
+#else
     if (auto const hasCameraBeenInitialized = esp_camera_init(&config); hasCameraBeenInitialized == ESP_OK)
+#endif
     {
         ESP_LOGI(CAMERA_MANAGER_TAG, "Camera initialized: %s \r\n", esp_err_to_name(hasCameraBeenInitialized));
 

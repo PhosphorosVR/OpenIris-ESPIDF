@@ -141,6 +141,7 @@ class CameraManager
     const char* injectFault(const char* kind);
     // Returns a sensor register, written before under mask when write is set; -1: camera down.
     int sensorRegister(int reg, bool write, int mask, int value);
+    std::atomic<bool> fail_next_init{false};
 #endif
 #endif
 

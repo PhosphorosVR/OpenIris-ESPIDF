@@ -3,8 +3,11 @@
 #include "camera_power_commands.hpp"
 #if CONFIG_CAMERA_TEST_HOOKS
 #include <LEDManager.hpp>
+#include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "usb_dcd_guard.h"
+#include "usb_device_uvc.h"
 #endif
 
 CommandResult recoverCameraCommand(std::shared_ptr<DependencyRegistry> registry, const nlohmann::json& json)
@@ -79,6 +82,30 @@ CommandResult cameraTestFaultCommand(std::shared_ptr<DependencyRegistry> registr
         return CommandResult::getErrorResult("Camera manager unavailable");
     }
     const std::string kind = json["kind"].get<std::string>();
+    if (kind == "usb_state")
+    {
+        // Also as WARN lines: they reach the persistent log when the serial replies are dead.
+        nlohmann::json lines = nlohmann::json::array();
+        char line[160];
+        for (int part = 0; uvc_usb_state(part, line, sizeof(line)); ++part)
+        {
+            ESP_LOGW("[USB_STATE]", "%s", line);
+            lines.push_back(line);
+        }
+        return CommandResult::getSuccessResult({{"usb", lines}});
+    }
+    if (kind == "usb_suspend")
+    {
+        // The suspend event alone, as after 3 ms of bus silence. {"watch": false} leaves out the remedy.
+        const bool watch = !json.contains("watch") || !json["watch"].is_boolean() || json["watch"].get<bool>();
+        uvc_usb_fake_suspend(watch);
+        return CommandResult::getSuccessResult({{"fault", kind}, {"watch", watch}});
+    }
+    if (kind == "usb_sof_watch")
+    {
+        uvc_usb_watch_for_sof();
+        return CommandResult::getSuccessResult({{"fault", kind}});
+    }
     if (kind == "stack")
     {
         // The least free stack a task has had since boot, in bytes. Names are cut to 15 characters.

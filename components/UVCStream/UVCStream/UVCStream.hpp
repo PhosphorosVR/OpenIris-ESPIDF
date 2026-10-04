@@ -48,6 +48,7 @@ extern fb_t s_fb;
 
 static esp_err_t camera_start_cb(uvc_format_t format, int width, int height, int rate, void* cb_ctx);
 static void camera_stop_cb(void* cb_ctx);
+static void camera_resume_cb(void* cb_ctx);
 static uvc_fb_t* camera_fb_get_cb(void* cb_ctx);
 static void camera_fb_return_cb(uvc_fb_t* fb, void* cb_ctx);
 }  // namespace UVCStreamHelpers

@@ -55,6 +55,11 @@ typedef void (*uvc_input_fb_return_cb_t)(uvc_fb_t *fb, void *cb_ctx);
 typedef void (*uvc_input_stop_cb_t)(void *cb_ctx);
 
 /**
+ * @brief type of callback function when the bus resumes while the host still has the stream open
+ */
+typedef void (*uvc_input_resume_cb_t)(void *cb_ctx);
+
+/**
  * @brief Configuration for the UVC device
  */
 typedef struct {
@@ -65,6 +70,7 @@ typedef struct {
     uvc_input_fb_return_cb_t fb_return_cb; /*!< callback function of the frame buffer is no longer used */
     uvc_input_stop_cb_t stop_cb;           /*!< callback function of host close the UVC device */
     void *cb_ctx;                          /*!< callback context, for user specific usage */
+    uvc_input_resume_cb_t resume_cb;       /*!< optional: undoes stop_cb after a suspend that the stream outlived */
 } uvc_device_config_t;
 
 /**
@@ -98,6 +104,17 @@ bool uvc_is_frame_profile_320(void);
  *         ESP_FAIL if the UVC device could not be deinitialized
  */
 //esp_err_t uvc_device_deinit(void);
+
+// Suspend and resume events seen since boot. A suspend during operation is worth a look.
+void uvc_usb_event_counts(uint32_t *suspends, uint32_t *resumes);
+
+#if CONFIG_CAMERA_TEST_HOOKS
+// Test builds: one line of USB state per part; false when there is no such part.
+bool uvc_usb_state(int part, char *out, size_t size);
+// Test builds: a suspend event as the controller reports it, without the bus being suspended.
+// watch_sof false leaves out the remedy, to show the state it prevents.
+void uvc_usb_fake_suspend(bool watch_sof);
+#endif
 
 #ifdef __cplusplus
 }

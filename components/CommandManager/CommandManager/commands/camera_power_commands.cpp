@@ -2,6 +2,9 @@
 #include <cstdio>
 #include "esp_heap_caps.h"
 #include "esp_timer.h"
+#if CONFIG_GENERAL_INCLUDE_UVC_MODE
+#include "usb_device_uvc.h"
+#endif
 
 namespace
 {
@@ -236,6 +239,13 @@ CommandResult getCameraStatusCommand(std::shared_ptr<DependencyRegistry> registr
         result["last_panic"] = {{"reason", panic.reason}, {"task", panic.task},   {"core", panic.core},           {"cause", panic.cause},
                                 {"vaddr", address},       {"backtrace", backtrace}, {"boots_ago", panic.boots_ago}};
     }
+#if CONFIG_GENERAL_INCLUDE_UVC_MODE
+    // USB bus events since boot. A suspend while the device is in use is worth a look.
+    uint32_t suspends = 0;
+    uint32_t resumes = 0;
+    uvc_usb_event_counts(&suspends, &resumes);
+    result["usb"] = {{"suspends", suspends}, {"resumes", resumes}};
+#endif
 
     // End of a test run: one WARN line, which the log manager's normal flush stores in the
     // persistent log. No flash write of its own.

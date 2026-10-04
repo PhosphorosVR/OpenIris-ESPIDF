@@ -24,3 +24,7 @@ idf_component_register(
      "CommandManager/commands"
   REQUIRES ProjectConfig nlohmann-json CameraManager OpenIrisTasks wifiManager Helpers LEDManager FanManager Monitoring LogManager
 )
+
+if(CONFIG_CAMERA_STATUS)
+  idf_component_optional_requires(PRIVATE usb_device_uvc)
+endif()

@@ -7,6 +7,12 @@ Stand 2026-09-29: nach Abnahme, Hardware-Test des Budgets und Release 1.3.2. `fe
 - **Historie bereinigt:** Die Kennungen in diesem Dokument sind die neuen.
 - **Upstream-Abgleich:** Stand und nächste Schritte stehen im Angleichungsplan.
 
+**Nachtrag 2026-10-04:**
+- **Version 1.3.0:** Die Vorbereitung auf die EMI/ESD-Prüfung ist in `main`. 1.3.1 bis 1.3.3 waren interne Teststände und nie auf ausgelieferten Geräten; veröffentlicht wird dieser Stand als **1.3.0**. Im Feld läuft 1.2.4.
+- **Was dazugekommen ist und wie es gemessen wurde:** [PRUEFUNG_UVC_TAKT.md](PRUEFUNG_UVC_TAKT.md). Kurz: echte Kamerataktung (`get_camera_clock`), OV3660 mit VSYNC am Bildanfang, Sperre um den USB-Treiber, `cam_take` als Schleife, Kamerastart der FFVR-Boards mit 20 MHz statt 23 MHz (real 26,67 MHz).
+- **Vergleichsbasis:** Baseline 5 unter `../OpenIris-refbuilds/baseline5/` (alle elf S3-Konfigurationen). `project_babble` und `wrooms3N8R2` sind darin identisch zu Baseline 4.
+- **Testplatinen:** Rev.5 trägt Produkt-Builds dieses Stands, die sich noch als 1.3.3 melden; Details in PRUEFUNG_UVC_TAKT.md, Abschnitte 6 und 7.6.
+
 **Zuerst lesen:**
 1. dieses Dokument,
 2. [ABNAHME_KAMERA_POWER.md](ABNAHME_KAMERA_POWER.md): Ziele, warum das Feature so gebaut ist, Budget nach der Abnahme,
@@ -66,7 +72,7 @@ Stand 2026-09-29: nach Abnahme, Hardware-Test des Budgets und Release 1.3.2. `fe
   - Format: `idf.py merge-bin -o <x>.bin -f raw`, ein Image ab 0x0 mit Bootloader, Partitionstabelle und App bei 0x10000.
   - Namen: `FFVR Eye L [x.y.z].bin`, `FFVR Eye R [x.y.z].bin`, `FFVR Face [x.y.z].bin`.
   - Frühere Releases liegen in `../ffvr-multiflash/fw/<ver>/`; das Flash-Tool dort schreibt an 0x0.
-- **Version:** `CONFIG_GENERAL_VERSION` in `boards/facefocusvr/*`. Format dreiteilig; aktuell **1.3.3** (die 3.0.1 aus `e6fb78d` war ein Tippfehler).
+- **Version:** `CONFIG_GENERAL_VERSION` in `boards/facefocusvr/*`. Format dreiteilig; aktuell **1.3.0** (1.3.1 bis 1.3.3 waren interne Teststände, die 3.0.1 aus `e6fb78d` war ein Tippfehler).
   - Seit 1.3.3 kommt auch die App-Version im Image fest aus `CONFIG_APP_PROJECT_VER`, nicht mehr aus `git describe`. Bei jedem Release beide Werte anheben.
   - `CONFIG_APP_REPRODUCIBLE_BUILD=y`: Derselbe Commit ergibt dasselbe Image.
   - Das eingecheckte `sdkconfig` erzeugt das Board-Switch-Tool. Es wird nicht von Hand angepasst (Entscheidung 2026-09-30) und nennt deshalb noch 1.3.2.

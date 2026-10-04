@@ -75,6 +75,12 @@ __attribute__((always_inline)) static inline uint16_t cameraSensorPid()
 }
 #endif
 
+#if CONFIG_CAMERA_STATUS
+// CameraPanic.cpp: the record of the last panic, if one is kept. Counted once per boot.
+void cameraPanicCountBoot();
+bool cameraLastPanic(PanicInfo& out);
+#endif
+
 #if CONFIG_CAMERA_TEST_HOOKS
 // CameraClockTrace.cpp: counts the edges on the XCLK pad for 2.5 s from now on.
 bool cameraClockTraceStart();

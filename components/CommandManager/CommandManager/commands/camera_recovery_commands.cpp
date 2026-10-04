@@ -3,6 +3,8 @@
 #include "camera_power_commands.hpp"
 #if CONFIG_CAMERA_TEST_HOOKS
 #include <LEDManager.hpp>
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #endif
 
 CommandResult recoverCameraCommand(std::shared_ptr<DependencyRegistry> registry, const nlohmann::json& json)
@@ -77,6 +79,27 @@ CommandResult cameraTestFaultCommand(std::shared_ptr<DependencyRegistry> registr
         return CommandResult::getErrorResult("Camera manager unavailable");
     }
     const std::string kind = json["kind"].get<std::string>();
+    if (kind == "stack")
+    {
+        // The least free stack a task has had since boot, in bytes. Names are cut to 15 characters.
+        if (!json.contains("task") || !json["task"].is_string() || json["task"].get<std::string>().size() >= configMAX_TASK_NAME_LEN)
+        {
+            return CommandResult::getErrorResult("task must be a task name of at most 15 characters");
+        }
+        const std::string name = json["task"].get<std::string>();
+        const TaskHandle_t task = xTaskGetHandle(name.c_str());
+        if (!task)
+        {
+            return CommandResult::getErrorResult({{"error", "no_such_task"}, {"task", name}});
+        }
+        return CommandResult::getSuccessResult({{"task", name}, {"least_free", uxTaskGetStackHighWaterMark(task)}});
+    }
+    if (kind == "crash")
+    {
+        // A store to an unmapped address, to check that the panic record survives the restart.
+        volatile uintptr_t address = 4;
+        *reinterpret_cast<volatile uint32_t*>(address) = 0;
+    }
     if (kind == "led_state")
     {
         const auto ledManager = registry->resolve<LEDManager>(DependencyType::led_manager);

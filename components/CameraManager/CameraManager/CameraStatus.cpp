@@ -162,6 +162,14 @@ void CameraManager::beginSetup()
         {
             ESP_LOGW(CAMERA_STATUS_TAG, "Last reset: %s (not a routine restart)", resetReasonName(status.reset_reason));
         }
+        cameraPanicCountBoot();
+        if (PanicInfo panic; cameraLastPanic(panic) && panic.boots_ago == 0)
+        {
+            ESP_LOGW(CAMERA_STATUS_TAG, "Last panic: %s, task %s, core %u, at 0x%08lx, called from 0x%08lx 0x%08lx 0x%08lx", panic.reason, panic.task,
+                     static_cast<unsigned>(panic.core), static_cast<unsigned long>(panic.backtrace[0]),
+                     static_cast<unsigned long>(panic.depth > 1 ? panic.backtrace[1] : 0), static_cast<unsigned long>(panic.depth > 2 ? panic.backtrace[2] : 0),
+                     static_cast<unsigned long>(panic.depth > 3 ? panic.backtrace[3] : 0));
+        }
 #if CONFIG_CAMERA_POWER_CONTROL
         // The camera is powered but not yet initialized: the only safe moment.
         camLines.probe();

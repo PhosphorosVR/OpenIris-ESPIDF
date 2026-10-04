@@ -232,6 +232,21 @@ struct CameraFrameStats
 };
 #endif
 
+// Where the last panic happened. Addresses are resolved with the ELF of the same build:
+// xtensa-esp32s3-elf-addr2line -pfiaC -e build/blink.elf <addresses>
+constexpr int kPanicBacktraceDepth = 16;
+struct PanicInfo
+{
+    char reason[64];    // as the panic handler names it, or the abort message
+    char task[16];      // task that ran on the core
+    uint32_t cause;     // EXCCAUSE
+    uint32_t vaddr;     // EXCVADDR
+    uint32_t backtrace[kPanicBacktraceDepth];  // [0] is the faulting address
+    uint8_t depth;
+    uint8_t core;
+    uint32_t boots_ago;  // 0: the panic ended the run before this one
+};
+
 const char* cameraRunStateName(CameraRunState state);
 const char* resetReasonName(esp_reset_reason_t reason);
 const char* linePresenceName(LinePresence presence);

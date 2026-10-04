@@ -1,6 +1,6 @@
 set(camera_srcs "CameraManager/CameraManager.cpp")
 if(CONFIG_CAMERA_STATUS)
-  list(APPEND camera_srcs "CameraManager/CameraStatus.cpp" "CameraManager/CameraCycle.cpp")
+  list(APPEND camera_srcs "CameraManager/CameraStatus.cpp" "CameraManager/CameraCycle.cpp" "CameraManager/CameraPanic.cpp")
 endif()
 if(CONFIG_CAMERA_POWER_CONTROL)
   list(APPEND camera_srcs "CameraManager/CamLines.cpp")
@@ -25,6 +25,8 @@ idf_component_register(SRCS ${camera_srcs}
 # dependency added in the full pass, so boards without the feature stay untouched.
 if(CONFIG_CAMERA_STATUS)
   idf_component_optional_requires(PRIVATE esp_timer)
+  # CameraPanic.cpp records a panic before the IDF handler runs.
+  target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=esp_panic_handler")
 endif()
 if(CONFIG_CAMERA_POWER_CONTROL)
   idf_component_optional_requires(PRIVATE Monitoring)

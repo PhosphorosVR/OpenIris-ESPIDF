@@ -222,6 +222,20 @@ CommandResult getCameraStatusCommand(std::shared_ptr<DependencyRegistry> registr
 #if CONFIG_CAMERA_TEST_HOOKS
     result["driver"]["vsync_pad"] = cameraVsyncPadCount();
 #endif
+    // Where the last panic happened, kept across restarts until power is removed.
+    if (PanicInfo panic; cameraLastPanic(panic))
+    {
+        char address[12];
+        nlohmann::json backtrace = nlohmann::json::array();
+        for (int i = 0; i < panic.depth; ++i)
+        {
+            snprintf(address, sizeof(address), "0x%08lx", static_cast<unsigned long>(panic.backtrace[i]));
+            backtrace.push_back(address);
+        }
+        snprintf(address, sizeof(address), "0x%08lx", static_cast<unsigned long>(panic.vaddr));
+        result["last_panic"] = {{"reason", panic.reason}, {"task", panic.task},   {"core", panic.core},           {"cause", panic.cause},
+                                {"vaddr", address},       {"backtrace", backtrace}, {"boots_ago", panic.boots_ago}};
+    }
 
     // End of a test run: one WARN line, which the log manager's normal flush stores in the
     // persistent log. No flash write of its own.

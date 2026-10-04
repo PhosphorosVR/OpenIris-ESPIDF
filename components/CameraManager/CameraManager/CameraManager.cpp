@@ -263,6 +263,35 @@ void CameraManager::setupCameraSensor()
     ESP_LOGI(CAMERA_MANAGER_TAG, "Setting up camera sensor done");
 }
 
+#if CONFIG_CAMERA_XCLK_OV2640_REINIT || CONFIG_CAMERA_TEST_HOOKS
+esp_err_t CameraManager::initDriver()
+{
+#if CONFIG_CAMERA_TEST_HOOKS
+    // Bench: one start fails the way a missing sensor does.
+    if (fail_next_init.exchange(false))
+    {
+        return ESP_ERR_NOT_FOUND;
+    }
+#endif
+    esp_err_t result = esp_camera_init(&config);
+#if CONFIG_CAMERA_XCLK_OV2640_REINIT
+    // The boot value suits another sensor. An OV2640 gets a second init at its own frequency
+    // instead of a switch on the running sensor: it then starts exactly as it does with that
+    // frequency as the boot value.
+    constexpr int kOv2640Hz = CONFIG_CAMERA_XCLK_FREQ_OV2640_OVERRIDE / 1000000 * 1000000;
+    const sensor_t* sensor = result == ESP_OK ? esp_camera_sensor_get() : nullptr;
+    if (sensor && sensor->id.PID == OV2640_PID && kOv2640Hz > 0 && kOv2640Hz != config.xclk_freq_hz)
+    {
+        ESP_LOGI(CAMERA_MANAGER_TAG, "OV2640: second init at %d Hz", kOv2640Hz);
+        config.xclk_freq_hz = kOv2640Hz;
+        esp_camera_deinit();
+        result = esp_camera_init(&config);
+    }
+#endif
+    return result;
+}
+#endif
+
 bool CameraManager::setupCamera()
 {
 #if CONFIG_CAMERA_STATUS
@@ -272,9 +301,8 @@ bool CameraManager::setupCamera()
     this->setupCameraPinout();
     ESP_LOGI(CAMERA_MANAGER_TAG, "Initializing camera...");
 
-#if CONFIG_CAMERA_TEST_HOOKS
-    // Bench: one start fails the way a missing sensor does.
-    if (auto const hasCameraBeenInitialized = fail_next_init.exchange(false) ? ESP_ERR_NOT_FOUND : esp_camera_init(&config); hasCameraBeenInitialized == ESP_OK)
+#if CONFIG_CAMERA_XCLK_OV2640_REINIT || CONFIG_CAMERA_TEST_HOOKS
+    if (auto const hasCameraBeenInitialized = this->initDriver(); hasCameraBeenInitialized == ESP_OK)
 #else
     if (auto const hasCameraBeenInitialized = esp_camera_init(&config); hasCameraBeenInitialized == ESP_OK)
 #endif

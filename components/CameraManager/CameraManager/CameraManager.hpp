@@ -110,6 +110,9 @@ class CameraManager
     void loadConfigData();
     void setupCameraPinout();
     void setupCameraSensor();
+#if CONFIG_CAMERA_XCLK_OV2640_REINIT || CONFIG_CAMERA_TEST_HOOKS
+    esp_err_t initDriver();
+#endif
 
 #if CONFIG_CAMERA_STATUS
    public:

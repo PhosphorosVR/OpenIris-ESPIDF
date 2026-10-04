@@ -77,9 +77,13 @@ menu "OpenIris: Camera Configuration"
         help
             XCLK in Hz the camera starts with in USB (UVC) mode. The per-sensor
             overrides below switch to another XCLK once the sensor is detected,
-            because its type is only known after the probe. FaceFocusVR boots at
-            23 MHz and switches the OV3660 to 20 MHz: without that switch (override
-            equal to the boot value) the OV3660 delivered no frames on hardware.
+            because its type is only known after the probe.
+
+            On the ESP32-S3 the clock is 160 MHz divided by a whole number, rounded
+            down. The pad never carries less than the value given here and often more:
+            23 MHz gives 26.67 MHz, 27 MHz gives 32 MHz, 19 and 20 MHz both give
+            20.00 MHz. This holds for the overrides below as well. get_camera_clock
+            reports the clock that is really generated.
 
     config CAMERA_WIFI_XCLK_FREQ
         int "WIFI XCLK frequency (Hz)"
@@ -105,6 +109,15 @@ menu "OpenIris: Camera Configuration"
             Optional per-sensor XCLK override for OV3660. Leave at 0 to use the global WIFI/USB
             XCLK settings. Values are applied after sensor detection; non-zero values should be
             multiples of 1 MHz because the sensor driver API accepts MHz granularity.
+
+    config CAMERA_XCLK_OV2640_REINIT
+        bool "OV2640: apply its XCLK override by a second camera init"
+        default n
+        help
+            An override is normally applied to the running sensor. With this option an
+            OV2640 whose override differs from the boot value is initialized a second time
+            at the override instead. It then starts exactly as it does when the boot value
+            is its own frequency. For boards whose boot value is chosen for another sensor.
 
 endmenu
 

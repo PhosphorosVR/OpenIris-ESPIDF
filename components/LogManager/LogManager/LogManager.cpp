@@ -120,60 +120,59 @@ int LogManager::logHook(const char* format, va_list args)
     if (!logManager.enabled_.load())
         return ret;
 
-    // Format the message to check its level
-    char buf[200];
-    vsnprintf(buf, sizeof(buf), format, args);
-
-    esp_log_level_t level = detectLevel(buf);
-    if (level != ESP_LOG_ERROR && level != ESP_LOG_WARN)
+    // ESP_LOGx puts the level in front of the format itself. A line that is not kept ends
+    // here, before anything is formatted: it must not cost the calling task stack.
+    const bool has_level_prefix = format && (format[0] == '\033' || (format[0] != '\0' && format[1] == ' '));
+    if (has_level_prefix && detectLevel(format) == ESP_LOG_NONE)
         return ret;
 
-    int64_t now = esp_timer_get_time() / 1000;
+    logManager.capture(format, args);
+    return ret;
+}
 
+// Not part of logHook(), so that the buffer is on the stack only for lines that are stored.
+__attribute__((noinline)) void LogManager::capture(const char* format, va_list args)
+{
     LogEntry entry{};
-    entry.timestamp_ms = now;
-    entry.level = level;
+    vsnprintf(entry.message, sizeof(entry.message), format, args);
+
+    entry.level = detectLevel(entry.message);
+    if (entry.level != ESP_LOG_ERROR && entry.level != ESP_LOG_WARN)
+        return;
+    entry.timestamp_ms = esp_timer_get_time() / 1000;
+
     // Store the message without ANSI escape codes for cleaner output
-    const char* clean = buf;
-    if (buf[0] == '\033')
+    char* text = entry.message;
+    if (text[0] == '\033')
     {
         // Skip past the escape sequence: \033[X;XXm
-        const char* m = strchr(buf, 'm');
+        const char* m = strchr(text, 'm');
         if (m)
-            clean = m + 1;
+            memmove(text, m + 1, strlen(m + 1) + 1);
     }
     // Also trim trailing reset sequence \033[0m
-    size_t len = strlen(clean);
-    char tmp[200];
-    strncpy(tmp, clean, sizeof(tmp) - 1);
-    tmp[sizeof(tmp) - 1] = '\0';
-    char* reset = strstr(tmp, "\033[0m");
+    char* reset = strstr(text, "\033[0m");
     if (reset)
         *reset = '\0';
     // Trim trailing newline
-    len = strlen(tmp);
-    while (len > 0 && (tmp[len - 1] == '\n' || tmp[len - 1] == '\r'))
-        tmp[--len] = '\0';
-
-    strncpy(entry.message, tmp, sizeof(entry.message) - 1);
-    entry.message[sizeof(entry.message) - 1] = '\0';
+    size_t len = strlen(text);
+    while (len > 0 && (text[len - 1] == '\n' || text[len - 1] == '\r'))
+        text[--len] = '\0';
 
     // Write to RAM ringbuffer
     {
-        std::lock_guard<std::mutex> lock(logManager.ring_mutex_);
-        logManager.ring_[logManager.ring_head_] = entry;
-        logManager.ring_head_ = (logManager.ring_head_ + 1) % CONFIG_DEBUG_LOG_RINGBUFFER_SIZE;
-        if (logManager.ring_count_ < CONFIG_DEBUG_LOG_RINGBUFFER_SIZE)
-            logManager.ring_count_++;
+        std::lock_guard<std::mutex> lock(ring_mutex_);
+        ring_[ring_head_] = entry;
+        ring_head_ = (ring_head_ + 1) % CONFIG_DEBUG_LOG_RINGBUFFER_SIZE;
+        if (ring_count_ < CONFIG_DEBUG_LOG_RINGBUFFER_SIZE)
+            ring_count_++;
     }
 
     // Queue for persistent storage
     {
-        std::lock_guard<std::mutex> lock(logManager.pending_mutex_);
-        logManager.pending_.push_back(entry);
+        std::lock_guard<std::mutex> lock(pending_mutex_);
+        pending_.push_back(entry);
     }
-
-    return ret;
 }
 
 // ---------- Persistent flush ----------
@@ -246,7 +245,8 @@ void LogManager::start()
     // Hook into esp_log output
     original_vprintf_ = esp_log_set_vprintf(&LogManager::logHook);
 
-    xTaskCreate(&LogManager::flushTaskEntry, "LogFlush", 1024 * 3, this, 1, nullptr);
+    // A flash write that has to make room first (SPIFFS garbage collection) took 3144 bytes.
+    xTaskCreate(&LogManager::flushTaskEntry, "LogFlush", 1024 * 6, this, 1, nullptr);
     ESP_LOGI(TAG, "Log capture started, enabled=%s, flush interval=%d ms", isEnabled() ? "true" : "false", CONFIG_DEBUG_LOG_FLUSH_INTERVAL_MS);
 }
 

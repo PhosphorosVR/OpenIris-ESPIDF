@@ -259,9 +259,49 @@ void CameraManager::setupCameraSensor()
     {
         ESP_LOGI(CAMERA_MANAGER_TAG, "Applying sensor default framesize %d for PID 0x%02x", sensor_default, camera_sensor->id.PID);
         camera_sensor->set_framesize(camera_sensor, sensor_default);
+#if CONFIG_CAMERA_OV3660_FRAME_TIMING
+        this->applyOv3660Timing(sensor_default);
+#endif
     }
     ESP_LOGI(CAMERA_MANAGER_TAG, "Setting up camera sensor done");
 }
+
+#if CONFIG_CAMERA_OV3660_FRAME_TIMING
+void CameraManager::applyOv3660Timing(const framesize_t frameSize)
+{
+    constexpr int kDriverHts = 2044;  // ratio_table 1x1 in ov3660_settings.h
+    constexpr int kHts = CONFIG_CAMERA_OV3660_HTS;
+    constexpr int kVts = CONFIG_CAMERA_OV3660_VTS;
+    // The pause after the last line read, in sensor clock periods, against the shortest one
+    // that lost no frame on the bench (docs/OV3660_BILDRATE.md).
+#if CONFIG_CAMERA_OV3660_SKIP_LINES
+    static_assert((kVts - 387) * kHts >= 17 * 2044, "pause between frames too short");
+#else
+    static_assert((kVts - 774) * kHts >= 9 * 2044, "pause between frames too short");
+#endif
+    sensor_t* s = camera_sensor;
+    if (!s || s->id.PID != OV3660_PID || frameSize != FRAMESIZE_320X320)
+    {
+        return;
+    }
+    int failed = 0;
+#if CONFIG_CAMERA_OV3660_SKIP_LINES
+    failed = s->set_reg(s, 0x3815, 0xff, 0x71);  // vertical increment: two lines out of eight
+#endif
+    failed = failed || s->set_reg(s, 0x380c, 0xffff, kHts) || s->set_reg(s, 0x380e, 0xffff, kVts);
+    // The exposure counts lines: same time at the new line length. The driver cuts it to
+    // the line count.
+    const int lines = (PROFILE_OV3660_BW.aec_value * kDriverHts + kHts / 2) / kHts;
+    failed = failed || s->set_aec_value(s, lines);
+    if (failed || s->status.aec_value != lines)
+    {
+        ESP_LOGE(CAMERA_MANAGER_TAG, "OV3660: timing not set as configured (line length %d, %d lines per frame, exposure %d of %d lines)", kHts, kVts,
+                 s->status.aec_value, lines);
+        return;
+    }
+    ESP_LOGI(CAMERA_MANAGER_TAG, "OV3660: line length %d, %d lines per frame, exposure %d lines", kHts, kVts, lines);
+}
+#endif
 
 #if CONFIG_CAMERA_XCLK_OV2640_REINIT || CONFIG_CAMERA_TEST_HOOKS
 esp_err_t CameraManager::initDriver()
@@ -478,6 +518,9 @@ int CameraManager::setCameraResolution(const framesize_t frameSize)
     if (camera_sensor->pixformat == PIXFORMAT_JPEG)
     {
         ret = camera_sensor->set_framesize(camera_sensor, frameSize);
+#if CONFIG_CAMERA_OV3660_FRAME_TIMING
+        this->applyOv3660Timing(frameSize);
+#endif
     }
     xSemaphoreGive(sensor_mutex);
     return ret;

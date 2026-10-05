@@ -113,6 +113,10 @@ class CameraManager
 #if CONFIG_CAMERA_XCLK_OV2640_REINIT || CONFIG_CAMERA_TEST_HOOKS
     esp_err_t initDriver();
 #endif
+#if CONFIG_CAMERA_OV3660_FRAME_TIMING
+    // After every set_framesize, which resets what this sets. Caller guards camera_sensor.
+    void applyOv3660Timing(framesize_t frameSize);
+#endif
 
 #if CONFIG_CAMERA_STATUS
    public:

@@ -119,6 +119,51 @@ menu "OpenIris: Camera Configuration"
             at the override instead. It then starts exactly as it does when the boot value
             is its own frequency. For boards whose boot value is chosen for another sensor.
 
+    config CAMERA_OV3660_FRAME_TIMING
+        bool "OV3660: own line length and line count at 320x320"
+        default n
+        help
+            Frame rate of the OV3660 = sensor system clock / (line length x lines per frame).
+            At 320x320 the driver takes the line length of the full resolution (2044) and
+            783 lines: 31.2 frames/s at 50 MHz. With this option the values below are
+            written after every set_framesize, and the manual exposure of the sensor profile
+            is converted so that its time stays the same. No clock changes. Other frame
+            sizes and other sensors keep the driver's values.
+
+            get_camera_clock reports the line length, the line count and the frame period
+            the sensor is really set to.
+
+    config CAMERA_OV3660_HTS
+        int "Line length (HTS) in periods of the sensor system clock"
+        depends on CAMERA_OV3660_FRAME_TIMING
+        range 1404 2044
+        default 2044
+        help
+            Registers 0x380C/0x380D. 2044 is the driver's value. At 1212 and below the
+            black level rises and stripes appear, at 1100 the sensor stops (measured,
+            docs/OV3660_BILDRATE.md).
+
+    config CAMERA_OV3660_SKIP_LINES
+        bool "Read every fourth line instead of every second"
+        depends on CAMERA_OV3660_FRAME_TIMING
+        default n
+        help
+            Vertical increment 0x71 in register 0x3815. Same field of view from half the
+            lines, so the line count below can be halved. Lines are skipped, not averaged.
+
+    config CAMERA_OV3660_VTS
+        int "Lines per frame (VTS), including the pause between frames"
+        depends on CAMERA_OV3660_FRAME_TIMING
+        range 404 1564 if CAMERA_OV3660_SKIP_LINES
+        range 783 1564
+        default 783
+        help
+            Registers 0x380E/0x380F. The sensor reads 774 lines, or 387 with every fourth
+            line; the rest is the pause in which the end of the JPEG leaves the sensor. With
+            a pause that is too short frames lose their end or are left out, depending on
+            the JPEG size. The build checks the pause against the shortest one that worked.
+            The exposure of the profile, converted to the line length above, must fit in.
+
 endmenu
 
 menu "OpenIris: WiFi Configuration"

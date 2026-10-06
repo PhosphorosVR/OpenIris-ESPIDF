@@ -264,7 +264,7 @@ Ein `static_assert` prüft beim Bauen die Pause gegen die kürzeste, die am Prü
 
 Abweichung vom Plan in einer Zeile: Statt `set_res_raw()` schreibt die Funktion nur die drei betroffenen Register. `set_res_raw()` würde im laufenden Stream das ganze Fenster und die Bildoptionen neu schreiben; getestet sind am Prüfstand genau diese einzelnen Register.
 
-Der gemeinsame Sensortreiber (`components/esp32-camera`) und die USB-Sendestrecke sind nicht geändert. Version der FFVR-Boards: 1.3.1.
+Der gemeinsame Sensortreiber (`components/esp32-camera`) und die USB-Sendestrecke sind nicht geändert. Version der FFVR-Boards: 1.3.1-rc1; die hier gemessenen Images melden sich noch als 1.3.1.
 
 ---
 

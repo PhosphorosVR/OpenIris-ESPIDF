@@ -5,6 +5,11 @@ Die Arbeit ist in `main` übernommen (lokal, nicht gepusht) und trägt die Versi
 
 **Zur Versionsnummer:** 1.3.1, 1.3.2 und 1.3.3 waren interne Teststände und nie auf ausgelieferten Geräten; im Feld läuft 1.2.4. Wo dieses Dokument „1.3.3" nennt, ist der Stand vor dieser Arbeit gemeint. Alle Test- und Produkt-Builds der Messungen melden sich noch als 1.3.3, weil sie vor dem Versions-Commit gebaut wurden.
 
+**Nachtrag 2026-10-06:**
+
+- Die Release-Images für 1.3.0 sind gebaut (aus `03cae52`) und auf einer Rev.5 geprüft. Wo dieses Dokument schreibt, sie stünden noch aus (hier unten, 7.4 und 8), ist das überholt.
+- Die Arbeit an der Bildrate der OV3660 steht in `OV3660_BILDRATE.md`. Dabei aufgefallen und auch für 1.3.0 gültig: Einzelne Bilder gehen verloren, ohne dass ein Treiberzähler anschlägt, je nach Stream rund 0,1 % und in einzelnen Streams mehr (dort Abschnitt 4), und die letzte JPEG-Zeile endet mit der Einstellung von 1.3.0 nur 50 bis 100 µs vor dem nächsten Bildanfang.
+
 **Neu in dieser Fassung:**
 
 - **Schritt 5 ist abgeschlossen und committet (7.3).** Die FFVR-Boards starten die Kamera jetzt mit 20 MHz. Bei jedem Kamerastart liegen an der OV3660 vom ersten Takt an 20,00 MHz am Pin; die Phase mit 26,67 MHz ist weg. Die OV2640 läuft wie bisher mit 26,67 MHz.

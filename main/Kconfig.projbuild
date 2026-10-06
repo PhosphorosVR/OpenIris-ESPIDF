@@ -164,6 +164,13 @@ menu "OpenIris: Camera Configuration"
             the JPEG size. The build checks the pause against the shortest one that worked.
             The exposure of the profile, converted to the line length above, must fit in.
 
+            Keep line length x lines per frame from being a multiple of 5. With a multiple
+            of 5 the frame period is a whole number of ESP clock cycles and every frame
+            start meets the camera driver's restart of the capture in the same phase: a
+            stream then loses either no frames or many. Otherwise the phase walks through
+            five positions and at most every fifth frame is at risk
+            (docs/OV3660_BILDRATE.md, section 4).
+
 endmenu
 
 menu "OpenIris: WiFi Configuration"

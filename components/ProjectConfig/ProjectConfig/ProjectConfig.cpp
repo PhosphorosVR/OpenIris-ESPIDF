@@ -65,6 +65,9 @@ void ProjectConfig::load()
 
     this->config.device.load();
     this->config.device_mode.load();
+#if CONFIG_GENERAL_SETUP_MODE_ONCE
+    this->loadSetupOnce();
+#endif
     this->config.camera.load();
     this->config.mdns.load();
     this->config.txpower.load();
@@ -258,6 +261,10 @@ void ProjectConfig::setDeviceMode(const StreamingMode deviceMode)
 {
     this->config.device_mode.mode = deviceMode;
     this->config.device_mode.save();  // Save immediately
+#if CONFIG_GENERAL_SETUP_MODE_ONCE
+    // From here on the mode just stored counts again.
+    this->clearSetupOnce();
+#endif
 }
 
 //**********************************************************************************************************************
@@ -302,5 +309,11 @@ DeviceMode_t& ProjectConfig::getDeviceModeConfig()
 
 StreamingMode ProjectConfig::getDeviceMode()
 {
+#if CONFIG_GENERAL_SETUP_MODE_ONCE
+    if (this->isSetupOnce())
+    {
+        return StreamingMode::SETUP;
+    }
+#endif
     return this->config.device_mode.mode;
 }

@@ -54,6 +54,9 @@ std::unordered_map<std::string, CommandType> commandTypeMap = {
 #if CONFIG_CAMERA_STATUS
     {"get_camera_clock", CommandType::GET_CAMERA_CLOCK},
 #endif
+#if CONFIG_GENERAL_SETUP_MODE_ONCE
+    {"switch_mode_once", CommandType::SWITCH_MODE_ONCE},
+#endif
 };
 
 std::function<CommandResult()> CommandManager::createCommand(const CommandType type, const nlohmann::json& json) const
@@ -153,6 +156,10 @@ std::function<CommandResult()> CommandManager::createCommand(const CommandType t
 #if CONFIG_CAMERA_STATUS
     case CommandType::GET_CAMERA_CLOCK:
         return [this, json] { return getCameraClockCommand(this->registry, json); };
+#endif
+#if CONFIG_GENERAL_SETUP_MODE_ONCE
+    case CommandType::SWITCH_MODE_ONCE:
+        return [this, json] { return switchModeOnceCommand(this->registry, json); };
 #endif
     default:
         return nullptr;

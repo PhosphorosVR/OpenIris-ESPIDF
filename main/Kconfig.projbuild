@@ -37,6 +37,25 @@ menu "OpenIris: General Configuration"
             change mode or other settings. After the timer expires, streaming starts
             automatically unless a command was received or startup was paused.
 
+    config GENERAL_SETUP_MODE_ONCE
+        bool "Setup mode until power-off (switch_mode_once)"
+        depends on SOC_USB_SERIAL_JTAG_SUPPORTED
+        default n
+        help
+            Adds the command switch_mode_once {"mode":"setup"}. From the next start on the
+            device behaves as if SETUP were the stored mode, until its power was off. The
+            stored mode stays as it is; get_device_mode reports it as before and adds
+            "once":"setup" while this holds. A host tool can then send a device into setup
+            mode for an update without leaving it there when the update is interrupted.
+
+            It survives restart_device and the reset the chip's USB-Serial/JTAG sends when
+            a program opens the port. Every other start ends it (power-on, brownout, panic,
+            watchdog), and so does every switch_mode. Kept in RTC memory, nothing is
+            written to flash.
+
+            For boards whose host port is the chip's own USB-Serial/JTAG. A reset through
+            the EN pin, as USB-UART bridges send on connect, counts as power-on and ends it.
+
     config GENERAL_ENABLE_WIRELESS
         bool "Enable wireless (WiFi/Bluetooth)"
         default y

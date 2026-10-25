@@ -328,10 +328,36 @@ CommandResult switchModeCommand(std::shared_ptr<DependencyRegistry> registry, co
     return CommandResult::getSuccessResult("Device mode switched, restart to apply");
 }
 
+#if CONFIG_GENERAL_SETUP_MODE_ONCE
+CommandResult switchModeOnceCommand(std::shared_ptr<DependencyRegistry> registry, const nlohmann::json& json)
+{
+    if (!json.contains("mode") || !json["mode"].is_string())
+    {
+        return CommandResult::getErrorResult("Invalid payload - missing mode");
+    }
+
+    // Setup is the only mode a device should fall out of by itself.
+    if (json["mode"].get<std::string>() != "setup")
+    {
+        return CommandResult::getErrorResult("Invalid mode - only 'setup' can be set until power-off");
+    }
+
+    const auto projectConfig = registry->resolve<ProjectConfig>(DependencyType::project_config);
+    projectConfig->setSetupOnce();
+
+    return CommandResult::getSuccessResult("Setup mode set until power-off, restart to apply");
+}
+#endif
+
 CommandResult getDeviceModeCommand(std::shared_ptr<DependencyRegistry> registry)
 {
     const auto projectConfig = registry->resolve<ProjectConfig>(DependencyType::project_config);
+#if CONFIG_GENERAL_SETUP_MODE_ONCE
+    // "mode" and "value" stay the stored mode, "once" is added while setup mode overrides it.
+    StreamingMode currentMode = projectConfig->getDeviceModeConfig().mode;
+#else
     StreamingMode currentMode = projectConfig->getDeviceMode();
+#endif
 
     const char* modeStr = "unknown";
     switch (currentMode)
@@ -351,6 +377,14 @@ CommandResult getDeviceModeCommand(std::shared_ptr<DependencyRegistry> registry)
         {"mode", modeStr},
         {"value", static_cast<int>(currentMode)},
     };
+#if CONFIG_GENERAL_SETUP_MODE_ONCE
+    if (projectConfig->isSetupOnce())
+    {
+        auto withOnce = json;
+        withOnce["once"] = "setup";
+        return CommandResult::getSuccessResult(withOnce);
+    }
+#endif
     return CommandResult::getSuccessResult(json);
 }
 

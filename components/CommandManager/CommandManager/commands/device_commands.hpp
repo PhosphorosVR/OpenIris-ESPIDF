@@ -27,6 +27,9 @@ CommandResult restartDeviceCommand();
 CommandResult startStreamingCommand();
 
 CommandResult switchModeCommand(std::shared_ptr<DependencyRegistry> registry, const nlohmann::json& json);
+#if CONFIG_GENERAL_SETUP_MODE_ONCE
+CommandResult switchModeOnceCommand(std::shared_ptr<DependencyRegistry> registry, const nlohmann::json& json);
+#endif
 
 CommandResult getDeviceModeCommand(std::shared_ptr<DependencyRegistry> registry);
 

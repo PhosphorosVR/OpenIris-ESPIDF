@@ -52,8 +52,18 @@ class ProjectConfig
     void setWiFiTxPower(uint8_t power);
     void setDeviceMode(StreamingMode deviceMode);
     StreamingMode getDeviceMode();
+#if CONFIG_GENERAL_SETUP_MODE_ONCE
+    // Setup mode until the power was off. getDeviceMode() answers SETUP while it holds;
+    // the stored mode stays in getDeviceModeConfig().
+    void setSetupOnce();
+    bool isSetupOnce() const;
+#endif
 
    private:
+#if CONFIG_GENERAL_SETUP_MODE_ONCE
+    void loadSetupOnce();
+    void clearSetupOnce();
+#endif
     Preferences* pref;
     bool _already_loaded;
     TrackerConfig_t config;

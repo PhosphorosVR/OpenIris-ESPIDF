@@ -254,6 +254,9 @@ int CameraManager::applyFrameSize(const framesize_t frameSize)
     if (camera_sensor && camera_sensor->pixformat == PIXFORMAT_JPEG)
     {
         ret = camera_sensor->set_framesize(camera_sensor, frameSize);
+#if CONFIG_CAMERA_OV3660_FRAME_TIMING
+        this->applyOv3660Timing(frameSize);
+#endif
     }
     xSemaphoreGive(sensor_mutex);
     return ret;

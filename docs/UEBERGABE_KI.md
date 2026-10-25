@@ -13,6 +13,9 @@ Stand 2026-09-29: nach Abnahme, Hardware-Test des Budgets und Release 1.3.2. `fe
 - **Vergleichsbasis:** Baseline 5 unter `../OpenIris-refbuilds/baseline5/` (alle elf S3-Konfigurationen). `project_babble` und `wrooms3N8R2` sind darin identisch zu Baseline 4.
 - **Testplatinen:** Rev.5 trägt Produkt-Builds dieses Stands, die sich noch als 1.3.3 melden; Details in PRUEFUNG_UVC_TAKT.md, Abschnitte 6 und 7.6.
 
+**Nachtrag 2026-10-11:**
+- **Version 1.3.1-rc2:** Setup-Modus bis zum Ausschalten (`switch_mode_once`, Feld `once` in `get_device_mode`), nur für die FFVR-Boards hinter `CONFIG_GENERAL_SETUP_MODE_ONCE`. Zweig `feature/setup-mode-once`, aufbauend auf `feature/ov3660-fps` (1.3.1-rc1). Alles dazu, auch die Abnahme an Hardware: [SETUP_MODUS_AUF_ZEIT.md](SETUP_MODUS_AUF_ZEIT.md).
+
 **Zuerst lesen:**
 1. dieses Dokument,
 2. [ABNAHME_KAMERA_POWER.md](ABNAHME_KAMERA_POWER.md): Ziele, warum das Feature so gebaut ist, Budget nach der Abnahme,
@@ -72,7 +75,10 @@ Stand 2026-09-29: nach Abnahme, Hardware-Test des Budgets und Release 1.3.2. `fe
   - Format: `idf.py merge-bin -o <x>.bin -f raw`, ein Image ab 0x0 mit Bootloader, Partitionstabelle und App bei 0x10000.
   - Namen: `FFVR Eye L [x.y.z].bin`, `FFVR Eye R [x.y.z].bin`, `FFVR Face [x.y.z].bin`.
   - Frühere Releases liegen in `../ffvr-multiflash/fw/<ver>/`; das Flash-Tool dort schreibt an 0x0.
-- **Version:** `CONFIG_GENERAL_VERSION` in `boards/facefocusvr/*`. Format dreiteilig; aktuell **1.3.0** (1.3.1 bis 1.3.3 waren interne Teststände, die 3.0.1 aus `e6fb78d` war ein Tippfehler).
+- **Version:** `CONFIG_GENERAL_VERSION` in `boards/facefocusvr/*`. Format dreiteilig; in `main` **1.3.0**, auf dem Zweig `feature/ov3660-fps` **1.3.1-rc1** (höhere Bildrate der OV3660, `OV3660_BILDRATE.md`), auf dem Zweig `feature/setup-mode-once` **1.3.1-rc2** (dazu der Setup-Modus bis zum Ausschalten, `SETUP_MODUS_AUF_ZEIT.md`). Die früheren 1.3.1 bis 1.3.3 waren interne Teststände und nie ausgeliefert, die Nummer 1.3.1 ist auf deine Entscheidung hin neu vergeben; die 3.0.1 aus `e6fb78d` war ein Tippfehler.
+  - Beta-Stände (Release Candidates) hängen `-rcN` an: `1.3.1-rc1`, `1.3.1-rc2`, danach die fertige `1.3.1`. Reihenfolge: 1.3.0 < 1.3.1-rc1 < 1.3.1-rc2 < 1.3.1. `get_who_am_i` meldet den Text unverändert im Feld `version`, ein eigenes Beta-Feld gibt es nicht. Dateien heißen `FFVR Eye L [1.3.1-rc1].bin`. Aus einer RC wird die fertige Version, indem nur die beiden Versionszeilen geändert werden und neu gebaut wird.
+  - Das Web-Tool (`../ffvr-connect`) versteht den Anhang `-rcN`: Es ordnet 1.3.0 < 1.3.1-rc1 < 1.3.1-rc2 < 1.3.1 und führt RCs in seinem Beta-Kanal (nachgelesen am 2026-10-11 in `ffvr-tool/src/modules/firmwareVersion.js`, Zweig `dev`). Von dieser Seite steht einer RC nichts mehr im Weg; der frühere Hinweis, das Tool rechne mit `1.3.1-rc1` falsch (Stand 2026-10-06), ist überholt. RCs gehören weiter nicht in `../ffvr-multiflash/fw/`.
+  - Ab `1.3.1-rc2` schickt das Web-Tool `switch_mode_once`; darunter nie. Die Version entscheidet also mit, welchen Weg ein Update nimmt.
   - Seit 1.3.3 kommt auch die App-Version im Image fest aus `CONFIG_APP_PROJECT_VER`, nicht mehr aus `git describe`. Bei jedem Release beide Werte anheben.
   - `CONFIG_APP_REPRODUCIBLE_BUILD=y`: Derselbe Commit ergibt dasselbe Image.
   - Das eingecheckte `sdkconfig` erzeugt das Board-Switch-Tool. Es wird nicht von Hand angepasst (Entscheidung 2026-09-30) und nennt deshalb noch 1.3.2.
@@ -123,6 +129,12 @@ CONFIG_CAMERA_AUTO_RECOVERY_MISSED_FRAMES=1
 CONFIG_CAMERA_STATUS=y               abgeleitet, ohne Prompt
 ```
 
+In `main/Kconfig.projbuild`, ebenfalls nur in `boards/facefocusvr/*` gesetzt:
+
+```
+CONFIG_GENERAL_SETUP_MODE_ONCE=y     switch_mode_once, Feld "once" in get_device_mode (SETUP_MODUS_AUF_ZEIT.md)
+```
+
 ### Dateien
 
 - **`components/CameraManager/CameraManager/`**
@@ -151,6 +163,7 @@ CONFIG_CAMERA_STATUS=y               abgeleitet, ohne Prompt
 | `recover_camera {"level": "auto"\|"reinit"\|"reset"\|"power_cycle"}` | auch im UVC-Stream; Cooldown 5 s |
 | `camera_power_cycle {"off_ms": 1..30000, "trace": bool, "force": bool}` | nur ohne laufendes UVC (Setup-Modus) |
 | `camera_test_fault {"kind": "hold_reset"\|"sensor_standby"}` | nur mit `CONFIG_CAMERA_TEST_HOOKS=y` |
+| `switch_mode_once {"mode": "setup"}` | nur mit `CONFIG_GENERAL_SETUP_MODE_ONCE=y`: Setup-Modus ab dem nächsten Start, bis der Strom weg war; der gespeicherte Modus bleibt. `get_device_mode` meldet es als `"once":"setup"`. Jedes `switch_mode` beendet es |
 
 ---
 
@@ -235,6 +248,7 @@ Alternativ wie gewohnt: `uv run tools/switchBoardType.py --board facefocusvr_eye
 ### Modus wechseln, Ports
 
 - **Flashen** geht nur im Setup-Modus (USB-Serial-JTAG): `switch_mode {"mode":"setup"}`, dann `restart_device`. Die Antwort kommt sofort, der Neustart 2 s später.
+- **Ab 1.3.1-rc2** geht es auch mit `switch_mode_once {"mode":"setup"}` und `restart_device`: Der Setup-Modus gilt dann nur, bis der Strom weg war, und der gespeicherte Modus bleibt UVC. Der Merker liegt im RTC-Speicher und hat im Test auch das Flashen überstanden; danach `switch_mode uvc` senden oder die Platine aus- und einschalten.
 - **Nach dem Flashen mit Erase** startet das Gerät im UVC-Modus.
 - **Im Setup-Modus** startet `start_streaming` den *gespeicherten* Modus; vorher also `switch_mode uvc`.
 - **Ports ändern sich** je nach Platine und Modus. Immer per `get_who_am_i` zuordnen, nie annehmen. Zuletzt beobachtet:

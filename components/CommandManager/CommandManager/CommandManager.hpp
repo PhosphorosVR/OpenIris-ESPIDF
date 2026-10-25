@@ -82,6 +82,9 @@ enum class CommandType
 #if CONFIG_CAMERA_STATUS
     GET_CAMERA_CLOCK,
 #endif
+#if CONFIG_GENERAL_SETUP_MODE_ONCE
+    SWITCH_MODE_ONCE,
+#endif
 };
 
 class CommandManager

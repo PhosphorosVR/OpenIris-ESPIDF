@@ -160,8 +160,12 @@ menu "OpenIris: Camera Configuration"
             With CAMERA_POWER_CONTROL the sensor gets a RESETB pulse at boot, before the
             first init. After an ESP restart the camera is still powered, and at a low XCLK
             the software reset alone leaves it in a random state, part of which loses single
-            frames until power-off. Boards without the reset line keep that risk after an
-            ESP restart; a power-on is clean.
+            frames until power-off.
+
+            Boards on which the line probe finds no CE/RESET lines use their own set of
+            values (CAMERA_LOW_XCLK_NOLINES_*). There the sensor is never reset by the ESP:
+            after an ESP restart it can lose single frames until power-off, and at 6.67 MHz
+            it failed to start after a flash and on some power-ons.
 
     config CAMERA_OV3660_PLL_MULT
         int "OV3660 PLL multiplier at the low XCLK"
@@ -177,6 +181,7 @@ menu "OpenIris: Camera Configuration"
                 13.333       15           200.0 / 50.00 / 10.00
                 11.429       18           205.7 / 51.43 / 10.29
                  8.889       22           195.6 / 48.89 /  9.78
+                 8.889       23           204.4 / 51.11 / 10.22
                  8.000       25           200.0 / 50.00 / 10.00
                  7.273       27           196.4 / 49.09 /  9.82
                  6.667       30           200.0 / 50.00 / 10.00
@@ -185,6 +190,35 @@ menu "OpenIris: Camera Configuration"
             The build checks the VCO against 150 to 216 MHz (the PLL output limit) and
             rejects 12, 20 and 28: there the odd harmonics of XCLK and PCLK of the same
             camera coincide.
+
+    config CAMERA_LOW_XCLK_NOLINES_FREQ
+        int "Low XCLK on boards without CE/RESET lines (Hz)"
+        depends on CAMERA_LOW_XCLK && CAMERA_POWER_CONTROL
+        default 8000000
+        help
+            Used instead of CAMERA_USB_XCLK_FREQ when the line probe at boot does not find
+            the CE/RESET lines (presence absent or unknown). Same rules: one of the exact
+            values listed under CAMERA_LOW_XCLK. Keep it at 7.27 MHz or above. If it
+            equals CAMERA_USB_XCLK_FREQ, the multiplier must be the same as well: the
+            sensor driver picks the multiplier by the clock.
+
+    config CAMERA_LOW_XCLK_NOLINES_PLL_MULT
+        int "OV3660 PLL multiplier on boards without CE/RESET lines"
+        depends on CAMERA_LOW_XCLK && CAMERA_POWER_CONTROL
+        range 12 31
+        default 25
+        help
+            As CAMERA_OV3660_PLL_MULT, for CAMERA_LOW_XCLK_NOLINES_FREQ.
+
+    config CAMERA_LOW_XCLK_NOLINES_VTS
+        int "OV3660 lines per frame on boards without CE/RESET lines"
+        depends on CAMERA_LOW_XCLK && CAMERA_POWER_CONTROL && CAMERA_OV3660_FRAME_TIMING
+        range 404 1564 if CAMERA_OV3660_SKIP_LINES
+        range 783 1564
+        default 421 if CAMERA_OV3660_SKIP_LINES
+        default 783
+        help
+            As CAMERA_OV3660_VTS, for CAMERA_LOW_XCLK_NOLINES_FREQ.
 
     config CAMERA_XCLK_OV2640_REINIT
         bool "OV2640: apply its XCLK override by a second camera init"

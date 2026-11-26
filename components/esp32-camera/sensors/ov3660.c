@@ -224,12 +224,22 @@ static int set_pll(sensor_t *sensor, bool bypass, uint8_t multiplier, uint8_t sy
 // makes (datasheet: input 6-27 MHz, REFIN 4-13.5 MHz, VCO 150-500 MHz, PLL output <= 216 MHz).
 static int set_pll_low_xclk(sensor_t *sensor, uint8_t pclk_div)
 {
-    const int64_t vco = (int64_t)sensor->xclk_freq_hz * CONFIG_CAMERA_OV3660_PLL_MULT;
+    // Boards without CE/RESET lines run their own clock; each configured clock has its multiplier.
+    int mult = 0;
+    if (sensor->xclk_freq_hz == CONFIG_CAMERA_USB_XCLK_FREQ) {
+        mult = CONFIG_CAMERA_OV3660_PLL_MULT;
+    }
+#if CONFIG_CAMERA_POWER_CONTROL
+    else if (sensor->xclk_freq_hz == CONFIG_CAMERA_LOW_XCLK_NOLINES_FREQ) {
+        mult = CONFIG_CAMERA_LOW_XCLK_NOLINES_PLL_MULT;
+    }
+#endif
+    const int64_t vco = (int64_t)sensor->xclk_freq_hz * mult;
     if (sensor->xclk_freq_hz < 6000000 || sensor->xclk_freq_hz > 13500000 || vco < 150000000 || vco > 216000000) {
-        ESP_LOGE(TAG, "XCLK %d Hz x %d is outside the PLL limits", sensor->xclk_freq_hz, CONFIG_CAMERA_OV3660_PLL_MULT);
+        ESP_LOGE(TAG, "XCLK %d Hz x %d is outside the PLL limits", sensor->xclk_freq_hz, mult);
         return -1;
     }
-    return set_pll(sensor, false, CONFIG_CAMERA_OV3660_PLL_MULT, 1, 0, false, 0, true, pclk_div);
+    return set_pll(sensor, false, mult, 1, 0, false, 0, true, pclk_div);
 }
 #endif
 

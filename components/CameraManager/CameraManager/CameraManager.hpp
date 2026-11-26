@@ -117,6 +117,11 @@ class CameraManager
     // After every set_framesize, which resets what this sets. Caller guards camera_sensor.
     void applyOv3660Timing(framesize_t frameSize);
 #endif
+#if CONFIG_CAMERA_LOW_XCLK
+    // Which set of low XCLK values applies: boards without CE/RESET lines have their own.
+    bool lowXclkWithLines() const;
+    uint32_t lowXclkBootHz() const;
+#endif
 
 #if CONFIG_CAMERA_STATUS
    public:

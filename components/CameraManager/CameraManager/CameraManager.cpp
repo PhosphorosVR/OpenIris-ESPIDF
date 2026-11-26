@@ -2,6 +2,28 @@
 
 const char* CAMERA_MANAGER_TAG = "[CAMERA_MANAGER]";
 
+#if CONFIG_CAMERA_LOW_XCLK
+#include <numeric>
+// XCLK is 160 MHz divided by a whole number (ll_cam.c). The configured value has to be what the
+// generator really makes, so that every number derived from it is real.
+namespace
+{
+constexpr long long kXclkHz = CONFIG_CAMERA_USB_XCLK_FREQ;
+constexpr long long kXclkDivider = 160000000 / kXclkHz;
+constexpr long long kPllMult = CONFIG_CAMERA_OV3660_PLL_MULT;
+constexpr long long kVcoHz = kXclkHz * kPllMult;
+constexpr long long kPclkRatioGcd = std::gcd(kPllMult, 20LL);  // PCLK / XCLK = multiplier / 20
+}  // namespace
+static_assert(160000000 / kXclkDivider == kXclkHz, "CAMERA_USB_XCLK_FREQ: use 160000000 / divider, rounded down (see CAMERA_LOW_XCLK)");
+static_assert(kXclkDivider % 2 == 0, "CAMERA_USB_XCLK_FREQ: odd divider, no 50 % duty cycle");
+static_assert(kXclkDivider >= 12 && kXclkDivider <= 24, "CAMERA_USB_XCLK_FREQ: divider outside 12..24");
+static_assert(kXclkDivider != 16, "CAMERA_USB_XCLK_FREQ: XCLK must not be 10 MHz");
+static_assert(kVcoHz >= 150000000 && kVcoHz <= 216000000, "CAMERA_OV3660_PLL_MULT: VCO outside 150..216 MHz");
+static_assert((kPllMult / kPclkRatioGcd) % 2 == 0 || (20 / kPclkRatioGcd) % 2 == 0,
+              "CAMERA_OV3660_PLL_MULT: odd harmonics of XCLK and PCLK coincide");
+static_assert(CONFIG_CAMERA_XCLK_FREQ_OV3660_OVERRIDE == 0, "CAMERA_LOW_XCLK: the OV3660 override must be 0");
+#endif
+
 struct CameraProfile
 {
     framesize_t default_framesize;  // default resolution for this sensor
@@ -279,6 +301,11 @@ void CameraManager::applyOv3660Timing(const framesize_t frameSize)
 #else
     static_assert((kVts - 774) * kHts >= 9 * 2044, "pause between frames too short");
 #endif
+#if CONFIG_CAMERA_LOW_XCLK
+    // Frame period in 80 MHz cycles = 2 x divider x HTS x VTS / multiplier; its phase to the
+    // driver's capture restart has to walk through at least five positions (OV3660_BILDRATE.md).
+    static_assert(kPllMult / std::gcd(kPllMult, 2 * kXclkDivider * kHts * kVts) >= 5, "CAMERA_OV3660_VTS: frame start phase walks through fewer than five positions");
+#endif
     sensor_t* s = camera_sensor;
     if (!s || s->id.PID != OV3660_PID || frameSize != FRAMESIZE_320X320)
     {
@@ -291,7 +318,13 @@ void CameraManager::applyOv3660Timing(const framesize_t frameSize)
     failed = failed || s->set_reg(s, 0x380c, 0xffff, kHts) || s->set_reg(s, 0x380e, 0xffff, kVts);
     // The exposure counts lines: same time at the new line length. The driver cuts it to
     // the line count.
+#if CONFIG_CAMERA_LOW_XCLK
+    // The profile's lines are meant at SYSCLK 50 MHz; SYSCLK here is VCO / 4.
+    constexpr long long kDivisor = kHts * 200000000LL;
+    const int lines = static_cast<int>((PROFILE_OV3660_BW.aec_value * kDriverHts * kVcoHz + kDivisor / 2) / kDivisor);
+#else
     const int lines = (PROFILE_OV3660_BW.aec_value * kDriverHts + kHts / 2) / kHts;
+#endif
     failed = failed || s->set_aec_value(s, lines);
     if (failed || s->status.aec_value != lines)
     {

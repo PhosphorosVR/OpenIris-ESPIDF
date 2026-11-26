@@ -144,6 +144,27 @@ void CameraManager::parkPins()
     gpio_config(&sccb);
 }
 
+#if CONFIG_CAMERA_LOW_XCLK && CONFIG_CAMERA_POWER_CONTROL
+// An ESP restart leaves the camera powered and running. At a low XCLK the software reset
+// of the init alone leaves the sensor in a random state, part of which loses single
+// frames until power-off; a RESETB pulse sets it as a power-on does.
+void CameraManager::resetSensorAtBoot()
+{
+    if (!camLines.available())
+    {
+        return;
+    }
+    const LineOutcome held = camLines.holdReset();
+    esp_rom_delay_us(kResetBeforeOffUs);
+    const LineOutcome released = camLines.releaseReset();
+    sleepAtLeastMs(kResetToSccbMs);
+    if (held != LineOutcome::Done || released != LineOutcome::Done)
+    {
+        ESP_LOGW(CAMERA_CYCLE_TAG, "Sensor reset at boot incomplete");
+    }
+}
+#endif
+
 void CameraManager::takeDriverDown()
 {
     // Other tasks (setters, applyFrameSize, test hook) check camera_sensor under this

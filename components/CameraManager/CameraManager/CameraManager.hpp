@@ -168,6 +168,9 @@ class CameraManager
     CycleReport runCycle(const CycleRequest& request);
     void parkPins();
     void takeDriverDown();
+#if CONFIG_CAMERA_LOW_XCLK && CONFIG_CAMERA_POWER_CONTROL
+    void resetSensorAtBoot();
+#endif
 #if CONFIG_CAMERA_RECOVERY_ENABLE
     int applyFrameSize(framesize_t frameSize);
     bool submitCycle(const CycleRequest& request, RecoveryTrigger trigger);

@@ -157,6 +157,12 @@ menu "OpenIris: Camera Configuration"
             mode only. Other sensors keep their own handling; an OV2640 gets its frequency
             through its override (see CAMERA_XCLK_OV2640_REINIT).
 
+            With CAMERA_POWER_CONTROL the sensor gets a RESETB pulse at boot, before the
+            first init. After an ESP restart the camera is still powered, and at a low XCLK
+            the software reset alone leaves it in a random state, part of which loses single
+            frames until power-off. Boards without the reset line keep that risk after an
+            ESP restart; a power-on is clean.
+
     config CAMERA_OV3660_PLL_MULT
         int "OV3660 PLL multiplier at the low XCLK"
         depends on CAMERA_LOW_XCLK

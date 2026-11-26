@@ -173,6 +173,9 @@ void CameraManager::beginSetup()
 #if CONFIG_CAMERA_POWER_CONTROL
         // The camera is powered but not yet initialized: the only safe moment.
         camLines.probe();
+#if CONFIG_CAMERA_LOW_XCLK
+        this->resetSensorAtBoot();
+#endif
 #endif
         this->startCameraTask();
 #if CONFIG_CAMERA_RECOVERY_ENABLE

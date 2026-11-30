@@ -19,6 +19,10 @@ Stand 2026-09-29: nach Abnahme, Hardware-Test des Budgets und Release 1.3.2. `fe
 **Nachtrag 2026-10-25:**
 - **Version 1.3.1:** `feature/ov3660-fps` (1.3.1-rc2, darin auch `feature/setup-mode-once`) ist per Merge-Commit `a15c9b6` unverändert in `main`; die Zweige sind gelöscht. Danach wurden nur die beiden Versionszeilen der FFVR-Boards von 1.3.1-rc2 auf 1.3.1 gesetzt. 1.3.1-rc2 lief im Feld ohne gemeldete Probleme.
 
+**Nachtrag 2026-11-30:**
+- **Version 1.3.2:** `feature/low-xclk` (1.3.2-rc2) ist per Merge-Commit `57fafb5` unverändert in `main`; der Zweig ist gelöscht. Inhalt: niedriger Kameratakt, je Kamera versetzt, mit eigenem Satz für Platinen ohne CE-/RESET-Leitungen, alles in [OV3660_XCLK_NIEDRIG.md](OV3660_XCLK_NIEDRIG.md). Danach wurden nur die beiden Versionszeilen der FFVR-Boards von 1.3.2-rc2 auf 1.3.2 gesetzt. 1.3.2-rc2 lief bei Testern auf Rev.5 und älteren Platinen ohne gemeldete Probleme.
+- Platinen ohne die Leitungen (Rev.4, Rev.4.5) nach dem Update einmal aus- und einschalten (OV3660_XCLK_NIEDRIG.md, Abschnitte 6.5 und 7).
+
 **Zuerst lesen:**
 1. dieses Dokument,
 2. [ABNAHME_KAMERA_POWER.md](ABNAHME_KAMERA_POWER.md): Ziele, warum das Feature so gebaut ist, Budget nach der Abnahme,
@@ -78,7 +82,7 @@ Stand 2026-09-29: nach Abnahme, Hardware-Test des Budgets und Release 1.3.2. `fe
   - Format: `idf.py merge-bin -o <x>.bin -f raw`, ein Image ab 0x0 mit Bootloader, Partitionstabelle und App bei 0x10000.
   - Namen: `FFVR Eye L [x.y.z].bin`, `FFVR Eye R [x.y.z].bin`, `FFVR Face [x.y.z].bin`.
   - Frühere Releases liegen in `../ffvr-multiflash/fw/<ver>/`; das Flash-Tool dort schreibt an 0x0.
-- **Version:** `CONFIG_GENERAL_VERSION` in `boards/facefocusvr/*`. Format dreiteilig; in `main` **1.3.1** (höhere Bildrate der OV3660, `OV3660_BILDRATE.md`, und Setup-Modus bis zum Ausschalten, `SETUP_MODUS_AUF_ZEIT.md`). Davor lagen 1.3.1-rc1 und 1.3.1-rc2 auf eigenen Zweigen, 1.3.0 war der Stand davor. Die früheren 1.3.1 bis 1.3.3 waren interne Teststände und nie ausgeliefert, die Nummer 1.3.1 ist auf deine Entscheidung hin neu vergeben; die 3.0.1 aus `e6fb78d` war ein Tippfehler.
+- **Version:** `CONFIG_GENERAL_VERSION` in `boards/facefocusvr/*`. Format dreiteilig; in `main` **1.3.2** (niedriger Kameratakt je Kamera, `OV3660_XCLK_NIEDRIG.md`). Davor lagen 1.3.2-rc1 und 1.3.2-rc2 auf einem eigenen Zweig; 1.3.1 brachte die höhere Bildrate der OV3660 (`OV3660_BILDRATE.md`) und den Setup-Modus bis zum Ausschalten (`SETUP_MODUS_AUF_ZEIT.md`), 1.3.0 war der Stand davor. Die früheren 1.3.1 bis 1.3.3 waren interne Teststände und nie ausgeliefert, die Nummern 1.3.1 und 1.3.2 sind auf deine Entscheidung hin neu vergeben; die 3.0.1 aus `e6fb78d` war ein Tippfehler.
   - Beta-Stände (Release Candidates) hängen `-rcN` an: `1.3.1-rc1`, `1.3.1-rc2`, danach die fertige `1.3.1`. Reihenfolge: 1.3.0 < 1.3.1-rc1 < 1.3.1-rc2 < 1.3.1. `get_who_am_i` meldet den Text unverändert im Feld `version`, ein eigenes Beta-Feld gibt es nicht. Dateien heißen `FFVR Eye L [1.3.1-rc1].bin`. Aus einer RC wird die fertige Version, indem nur die beiden Versionszeilen geändert werden und neu gebaut wird.
   - Das Web-Tool (`../ffvr-connect`) versteht den Anhang `-rcN`: Es ordnet 1.3.0 < 1.3.1-rc1 < 1.3.1-rc2 < 1.3.1 und führt RCs in seinem Beta-Kanal (nachgelesen am 2026-10-11 in `ffvr-tool/src/modules/firmwareVersion.js`, Zweig `dev`). Von dieser Seite steht einer RC nichts mehr im Weg; der frühere Hinweis, das Tool rechne mit `1.3.1-rc1` falsch (Stand 2026-10-06), ist überholt. RCs gehören weiter nicht in `../ffvr-multiflash/fw/`.
   - Ab `1.3.1-rc2` schickt das Web-Tool `switch_mode_once`; darunter nie. Die Version entscheidet also mit, welchen Weg ein Update nimmt.

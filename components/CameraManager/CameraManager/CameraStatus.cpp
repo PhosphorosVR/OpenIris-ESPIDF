@@ -173,6 +173,11 @@ void CameraManager::beginSetup()
 #if CONFIG_CAMERA_POWER_CONTROL
         // The camera is powered but not yet initialized: the only safe moment.
         camLines.probe();
+#if CONFIG_CAMERA_LOW_XCLK
+        ESP_LOGI(CAMERA_STATUS_TAG, "Low XCLK %lu Hz (%s)", static_cast<unsigned long>(this->lowXclkBootHz()),
+                 this->lowXclkWithLines() ? "board with CE/RESET lines" : "set for boards without CE/RESET lines");
+        this->resetSensorAtBoot();
+#endif
 #endif
         this->startCameraTask();
 #if CONFIG_CAMERA_RECOVERY_ENABLE
@@ -210,7 +215,9 @@ void CameraManager::endSetup(const esp_err_t result)
 CameraClock CameraManager::clock() const
 {
     CameraClock clock{};
-#if CONFIG_GENERAL_INCLUDE_UVC_MODE
+#if CONFIG_CAMERA_LOW_XCLK
+    clock.boot_hz = this->lowXclkBootHz();
+#elif CONFIG_GENERAL_INCLUDE_UVC_MODE
     clock.boot_hz = CONFIG_CAMERA_USB_XCLK_FREQ;
 #else
     clock.boot_hz = CONFIG_CAMERA_WIFI_XCLK_FREQ;

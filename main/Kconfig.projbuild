@@ -104,6 +104,8 @@ menu "OpenIris: Camera Configuration"
             20.00 MHz. This holds for the overrides below as well. get_camera_clock
             reports the clock that is really generated.
 
+            With CAMERA_LOW_XCLK the value must be one of the exact values listed there.
+
     config CAMERA_WIFI_XCLK_FREQ
         int "WIFI XCLK frequency (Hz)"
         default 16500000
@@ -128,6 +130,95 @@ menu "OpenIris: Camera Configuration"
             Optional per-sensor XCLK override for OV3660. Leave at 0 to use the global WIFI/USB
             XCLK settings. Values are applied after sensor detection; non-zero values should be
             multiples of 1 MHz because the sensor driver API accepts MHz granularity.
+            Must be 0 with CAMERA_LOW_XCLK.
+
+    config CAMERA_LOW_XCLK
+        bool "Low XCLK (6.67 to 13.33 MHz), the OV3660 PLL compensates"
+        depends on IDF_TARGET_ESP32S3 && GENERAL_INCLUDE_UVC_MODE
+        default n
+        help
+            Lets the camera start and run at an XCLK below 16 MHz. CAMERA_USB_XCLK_FREQ must
+            then be 160 MHz divided by an even number from 12 to 24 except 16, written as the
+            whole-Hz value the clock generator really makes:
+
+                divider   CAMERA_USB_XCLK_FREQ
+                12        13333333
+                14        11428571
+                18         8888888
+                20         8000000
+                22         7272727
+                24         6666666
+
+            An odd divider gives no 50 % duty cycle, 16 would be exactly 10 MHz. Any other
+            value stops the build. The OV3660 override must be 0: the camera starts at this
+            clock and keeps it, also through every camera restart.
+
+            An OV3660 then runs its PLL with pre-divider 1 and the multiplier below, in JPEG
+            mode only. Other sensors keep their own handling; an OV2640 gets its frequency
+            through its override (see CAMERA_XCLK_OV2640_REINIT).
+
+            With CAMERA_POWER_CONTROL the sensor gets a RESETB pulse at boot, before the
+            first init. After an ESP restart the camera is still powered, and at a low XCLK
+            the software reset alone leaves it in a random state, part of which loses single
+            frames until power-off.
+
+            Boards on which the line probe finds no CE/RESET lines use their own set of
+            values (CAMERA_LOW_XCLK_NOLINES_*). There the sensor is never reset by the ESP:
+            after an ESP restart it can lose single frames until power-off, and at 6.67 MHz
+            it failed to start after a flash and on some power-ons.
+
+    config CAMERA_OV3660_PLL_MULT
+        int "OV3660 PLL multiplier at the low XCLK"
+        depends on CAMERA_LOW_XCLK
+        range 12 31
+        default 25
+        help
+            VCO = XCLK x multiplier, SYSCLK = VCO / 4, PCLK = VCO / 20. 200 MHz is the
+            driver's usual operating point (SYSCLK 50 MHz, PCLK 10 MHz). The frame rate and
+            the exposure follow SYSCLK (see CAMERA_OV3660_FRAME_TIMING).
+
+                XCLK (MHz)   multiplier   VCO / SYSCLK / PCLK (MHz)
+                13.333       15           200.0 / 50.00 / 10.00
+                11.429       18           205.7 / 51.43 / 10.29
+                 8.889       22           195.6 / 48.89 /  9.78
+                 8.889       23           204.4 / 51.11 / 10.22
+                 8.000       25           200.0 / 50.00 / 10.00
+                 7.273       27           196.4 / 49.09 /  9.82
+                 6.667       30           200.0 / 50.00 / 10.00
+                 6.667       31           206.7 / 51.67 / 10.33
+
+            The build checks the VCO against 150 to 216 MHz (the PLL output limit) and
+            rejects 12, 20 and 28: there the odd harmonics of XCLK and PCLK of the same
+            camera coincide.
+
+    config CAMERA_LOW_XCLK_NOLINES_FREQ
+        int "Low XCLK on boards without CE/RESET lines (Hz)"
+        depends on CAMERA_LOW_XCLK && CAMERA_POWER_CONTROL
+        default 8000000
+        help
+            Used instead of CAMERA_USB_XCLK_FREQ when the line probe at boot does not find
+            the CE/RESET lines (presence absent or unknown). Same rules: one of the exact
+            values listed under CAMERA_LOW_XCLK. Keep it at 7.27 MHz or above. If it
+            equals CAMERA_USB_XCLK_FREQ, the multiplier must be the same as well: the
+            sensor driver picks the multiplier by the clock.
+
+    config CAMERA_LOW_XCLK_NOLINES_PLL_MULT
+        int "OV3660 PLL multiplier on boards without CE/RESET lines"
+        depends on CAMERA_LOW_XCLK && CAMERA_POWER_CONTROL
+        range 12 31
+        default 25
+        help
+            As CAMERA_OV3660_PLL_MULT, for CAMERA_LOW_XCLK_NOLINES_FREQ.
+
+    config CAMERA_LOW_XCLK_NOLINES_VTS
+        int "OV3660 lines per frame on boards without CE/RESET lines"
+        depends on CAMERA_LOW_XCLK && CAMERA_POWER_CONTROL && CAMERA_OV3660_FRAME_TIMING
+        range 404 1564 if CAMERA_OV3660_SKIP_LINES
+        range 783 1564
+        default 421 if CAMERA_OV3660_SKIP_LINES
+        default 783
+        help
+            As CAMERA_OV3660_VTS, for CAMERA_LOW_XCLK_NOLINES_FREQ.
 
     config CAMERA_XCLK_OV2640_REINIT
         bool "OV2640: apply its XCLK override by a second camera init"
@@ -147,7 +238,9 @@ menu "OpenIris: Camera Configuration"
             783 lines: 31.2 frames/s at 50 MHz. With this option the values below are
             written after every set_framesize, and the manual exposure of the sensor profile
             is converted so that its time stays the same. No clock changes. Other frame
-            sizes and other sensors keep the driver's values.
+            sizes and other sensors keep the driver's values. With CAMERA_LOW_XCLK the
+            system clock is XCLK x CAMERA_OV3660_PLL_MULT / 4, and the exposure is converted
+            to that clock as well.
 
             get_camera_clock reports the line length, the line count and the frame period
             the sensor is really set to.
@@ -188,7 +281,10 @@ menu "OpenIris: Camera Configuration"
             start meets the camera driver's restart of the capture in the same phase: a
             stream then loses either no frames or many. Otherwise the phase walks through
             five positions and at most every fifth frame is at risk
-            (docs/OV3660_BILDRATE.md, section 4).
+            (docs/OV3660_BILDRATE.md, section 4). This holds at a system clock of 50 MHz.
+            With CAMERA_LOW_XCLK the frame period in 80 MHz cycles is
+            2 x divider x line length x lines per frame / multiplier, and the build checks
+            that its phase walks through at least five positions.
 
 endmenu
 

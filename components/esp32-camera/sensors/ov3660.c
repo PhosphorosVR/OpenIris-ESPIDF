@@ -219,6 +219,30 @@ static int set_pll(sensor_t *sensor, bool bypass, uint8_t multiplier, uint8_t sy
     return 0;
 }
 
+#if CONFIG_CAMERA_LOW_XCLK
+// Pre-divider 1 and the multiplier from Kconfig, checked against the XCLK the generator really
+// makes (datasheet: input 6-27 MHz, REFIN 4-13.5 MHz, VCO 150-500 MHz, PLL output <= 216 MHz).
+static int set_pll_low_xclk(sensor_t *sensor, uint8_t pclk_div)
+{
+    // Boards without CE/RESET lines run their own clock; each configured clock has its multiplier.
+    int mult = 0;
+    if (sensor->xclk_freq_hz == CONFIG_CAMERA_USB_XCLK_FREQ) {
+        mult = CONFIG_CAMERA_OV3660_PLL_MULT;
+    }
+#if CONFIG_CAMERA_POWER_CONTROL
+    else if (sensor->xclk_freq_hz == CONFIG_CAMERA_LOW_XCLK_NOLINES_FREQ) {
+        mult = CONFIG_CAMERA_LOW_XCLK_NOLINES_PLL_MULT;
+    }
+#endif
+    const int64_t vco = (int64_t)sensor->xclk_freq_hz * mult;
+    if (sensor->xclk_freq_hz < 6000000 || sensor->xclk_freq_hz > 13500000 || vco < 150000000 || vco > 216000000) {
+        ESP_LOGE(TAG, "XCLK %d Hz x %d is outside the PLL limits", sensor->xclk_freq_hz, mult);
+        return -1;
+    }
+    return set_pll(sensor, false, mult, 1, 0, false, 0, true, pclk_div);
+}
+#endif
+
 static int set_ae_level(sensor_t *sensor, int level);
 
 static int reset(sensor_t *sensor)
@@ -403,6 +427,9 @@ static int set_framesize(sensor_t *sensor, framesize_t framesize)
     }
 
     if (sensor->pixformat == PIXFORMAT_JPEG) {
+#if CONFIG_CAMERA_LOW_XCLK
+        ret = set_pll_low_xclk(sensor, framesize == FRAMESIZE_QXGA ? 8 : 10);
+#else
         // XCLK-adaptive PLL coefficients. Target SYSCLK ~50 MHz / PCLK ~10 MHz
         // regardless of input frequency. A fixed mult=30/pre_div=/3 would let
         // SYSCLK drift between 50 and 75 MHz depending on XCLK (datasheet
@@ -442,7 +469,12 @@ static int set_framesize(sensor_t *sensor, framesize_t framesize)
         }
 
         ret = set_pll(sensor, false, mult, 1, pre_div_idx, false, 0, true, pclk_div);
+#endif
     } else {
+#if CONFIG_CAMERA_LOW_XCLK
+        ESP_LOGE(TAG, "Low XCLK: JPEG only");
+        ret = -1;
+#else
         //tuned for 16MHz XCLK and 8MHz PCLK
         if (framesize > FRAMESIZE_HVGA) {
             //8MHz SYSCLK and 8MHz PCLK (4.44 FPS)
@@ -454,6 +486,7 @@ static int set_framesize(sensor_t *sensor, framesize_t framesize)
             //32MHz SYSCLK and 8MHz PCLK (17.77 FPS)
             ret = set_pll(sensor, false, 8, 1, 0, false, 0, true, 8);
         }
+#endif
     }
 
     if (ret == 0) {
@@ -1041,6 +1074,10 @@ static int set_xclk(sensor_t *sensor, int timer, int xclk)
 {
     int ret = 0;
     sensor->xclk_freq_hz = xclk * 1000000U;
+#if CONFIG_CAMERA_LOW_XCLK
+    // The generator divides 160 MHz by a whole number (ll_cam.c): keep what it really makes.
+    sensor->xclk_freq_hz = 160000000 / (160000000 / sensor->xclk_freq_hz);
+#endif
     ret = xclk_timer_conf(timer, sensor->xclk_freq_hz);
     return ret;
 }

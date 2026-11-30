@@ -2,6 +2,74 @@
 
 const char* CAMERA_MANAGER_TAG = "[CAMERA_MANAGER]";
 
+#if CONFIG_CAMERA_LOW_XCLK
+#include <numeric>
+// XCLK is 160 MHz divided by a whole number (ll_cam.c). The configured value has to be what the
+// generator really makes, so that every number derived from it is real.
+namespace
+{
+struct LowXclkPlan
+{
+    long long xclk_hz;
+    long long pll_mult;
+    constexpr long long divider() const
+    {
+        return 160000000 / xclk_hz;
+    }
+    constexpr long long vcoHz() const
+    {
+        return xclk_hz * pll_mult;
+    }
+    // PCLK / XCLK = multiplier / 20
+    constexpr long long pclkRatioGcd() const
+    {
+        return std::gcd(pll_mult, 20LL);
+    }
+};
+constexpr LowXclkPlan kWithLines{CONFIG_CAMERA_USB_XCLK_FREQ, CONFIG_CAMERA_OV3660_PLL_MULT};
+#if CONFIG_CAMERA_POWER_CONTROL
+// Boards whose line probe finds no CE/RESET lines: the ESP never resets the sensor there.
+constexpr LowXclkPlan kNoLines{CONFIG_CAMERA_LOW_XCLK_NOLINES_FREQ, CONFIG_CAMERA_LOW_XCLK_NOLINES_PLL_MULT};
+#endif
+}  // namespace
+#define LOW_XCLK_CHECKS(plan, FREQ, MULT)                                                                                                \
+    static_assert(160000000 / (plan).divider() == (plan).xclk_hz, FREQ ": use 160000000 / divider, rounded down (see CAMERA_LOW_XCLK)"); \
+    static_assert((plan).divider() % 2 == 0, FREQ ": odd divider, no 50 % duty cycle");                                                  \
+    static_assert((plan).divider() >= 12 && (plan).divider() <= 24, FREQ ": divider outside 12..24");                                    \
+    static_assert((plan).divider() != 16, FREQ ": XCLK must not be 10 MHz");                                                             \
+    static_assert((plan).vcoHz() >= 150000000 && (plan).vcoHz() <= 216000000, MULT ": VCO outside 150..216 MHz");                       \
+    static_assert(((plan).pll_mult / (plan).pclkRatioGcd()) % 2 == 0 || (20 / (plan).pclkRatioGcd()) % 2 == 0,                         \
+                  MULT ": odd harmonics of XCLK and PCLK coincide")
+LOW_XCLK_CHECKS(kWithLines, "CAMERA_USB_XCLK_FREQ", "CAMERA_OV3660_PLL_MULT");
+#if CONFIG_CAMERA_POWER_CONTROL
+LOW_XCLK_CHECKS(kNoLines, "CAMERA_LOW_XCLK_NOLINES_FREQ", "CAMERA_LOW_XCLK_NOLINES_PLL_MULT");
+static_assert(kNoLines.divider() <= 22, "CAMERA_LOW_XCLK_NOLINES_FREQ: below 7.27 MHz the sensor failed to start on boards without CE/RESET lines");
+// ov3660.c picks the multiplier by the clock.
+static_assert(kNoLines.xclk_hz != kWithLines.xclk_hz || kNoLines.pll_mult == kWithLines.pll_mult,
+              "CAMERA_LOW_XCLK_NOLINES_PLL_MULT: the same clock as CAMERA_USB_XCLK_FREQ needs the same multiplier");
+#endif
+#undef LOW_XCLK_CHECKS
+static_assert(CONFIG_CAMERA_XCLK_FREQ_OV3660_OVERRIDE == 0, "CAMERA_LOW_XCLK: the OV3660 override must be 0");
+
+bool CameraManager::lowXclkWithLines() const
+{
+#if CONFIG_CAMERA_POWER_CONTROL
+    return camLines.available();
+#else
+    return true;
+#endif
+}
+
+uint32_t CameraManager::lowXclkBootHz() const
+{
+#if CONFIG_CAMERA_POWER_CONTROL
+    return static_cast<uint32_t>(this->lowXclkWithLines() ? kWithLines.xclk_hz : kNoLines.xclk_hz);
+#else
+    return static_cast<uint32_t>(kWithLines.xclk_hz);
+#endif
+}
+#endif
+
 struct CameraProfile
 {
     framesize_t default_framesize;  // default resolution for this sensor
@@ -141,6 +209,10 @@ void CameraManager::setupCameraPinout()
 #if CONFIG_GENERAL_INCLUDE_UVC_MODE
     xclk_freq_hz = CONFIG_CAMERA_USB_XCLK_FREQ;
 #endif
+#if CONFIG_CAMERA_LOW_XCLK
+    // The line probe ran in beginSetup(); its result holds for the whole boot.
+    xclk_freq_hz = static_cast<int>(this->lowXclkBootHz());
+#endif
 
     config = {
         .pin_pwdn = CONFIG_PWDN_GPIO_NUM,      // CAM_PIN_PWDN,
@@ -272,12 +344,39 @@ void CameraManager::applyOv3660Timing(const framesize_t frameSize)
     constexpr int kDriverHts = 2044;  // ratio_table 1x1 in ov3660_settings.h
     constexpr int kHts = CONFIG_CAMERA_OV3660_HTS;
     constexpr int kVts = CONFIG_CAMERA_OV3660_VTS;
+#if CONFIG_CAMERA_LOW_XCLK && CONFIG_CAMERA_POWER_CONTROL
+    constexpr int kVtsNoLines = CONFIG_CAMERA_LOW_XCLK_NOLINES_VTS;
+#endif
     // The pause after the last line read, in sensor clock periods, against the shortest one
     // that lost no frame on the bench (docs/OV3660_BILDRATE.md).
 #if CONFIG_CAMERA_OV3660_SKIP_LINES
     static_assert((kVts - 387) * kHts >= 17 * 2044, "pause between frames too short");
+#if CONFIG_CAMERA_LOW_XCLK && CONFIG_CAMERA_POWER_CONTROL
+    static_assert((kVtsNoLines - 387) * kHts >= 17 * 2044, "CAMERA_LOW_XCLK_NOLINES_VTS: pause between frames too short");
+#endif
 #else
     static_assert((kVts - 774) * kHts >= 9 * 2044, "pause between frames too short");
+#if CONFIG_CAMERA_LOW_XCLK && CONFIG_CAMERA_POWER_CONTROL
+    static_assert((kVtsNoLines - 774) * kHts >= 9 * 2044, "CAMERA_LOW_XCLK_NOLINES_VTS: pause between frames too short");
+#endif
+#endif
+#if CONFIG_CAMERA_LOW_XCLK
+    // Frame period in 80 MHz cycles = 2 x divider x HTS x VTS / multiplier; its phase to the
+    // driver's capture restart has to walk through at least five positions (OV3660_BILDRATE.md).
+    static_assert(kWithLines.pll_mult / std::gcd(kWithLines.pll_mult, 2 * kWithLines.divider() * kHts * kVts) >= 5,
+                  "CAMERA_OV3660_VTS: frame start phase walks through fewer than five positions");
+#if CONFIG_CAMERA_POWER_CONTROL
+    static_assert(kNoLines.pll_mult / std::gcd(kNoLines.pll_mult, 2 * kNoLines.divider() * kHts * kVtsNoLines) >= 5,
+                  "CAMERA_LOW_XCLK_NOLINES_VTS: frame start phase walks through fewer than five positions");
+    const bool withLines = this->lowXclkWithLines();
+    const int vts = withLines ? kVts : kVtsNoLines;
+    const long long vcoHz = withLines ? kWithLines.vcoHz() : kNoLines.vcoHz();
+#else
+    constexpr int vts = kVts;
+    constexpr long long vcoHz = kWithLines.vcoHz();
+#endif
+#else
+    constexpr int vts = kVts;
 #endif
     sensor_t* s = camera_sensor;
     if (!s || s->id.PID != OV3660_PID || frameSize != FRAMESIZE_320X320)
@@ -288,18 +387,24 @@ void CameraManager::applyOv3660Timing(const framesize_t frameSize)
 #if CONFIG_CAMERA_OV3660_SKIP_LINES
     failed = s->set_reg(s, 0x3815, 0xff, 0x71);  // vertical increment: two lines out of eight
 #endif
-    failed = failed || s->set_reg(s, 0x380c, 0xffff, kHts) || s->set_reg(s, 0x380e, 0xffff, kVts);
+    failed = failed || s->set_reg(s, 0x380c, 0xffff, kHts) || s->set_reg(s, 0x380e, 0xffff, vts);
     // The exposure counts lines: same time at the new line length. The driver cuts it to
     // the line count.
+#if CONFIG_CAMERA_LOW_XCLK
+    // The profile's lines are meant at SYSCLK 50 MHz; SYSCLK here is VCO / 4.
+    constexpr long long kDivisor = kHts * 200000000LL;
+    const int lines = static_cast<int>((PROFILE_OV3660_BW.aec_value * kDriverHts * vcoHz + kDivisor / 2) / kDivisor);
+#else
     const int lines = (PROFILE_OV3660_BW.aec_value * kDriverHts + kHts / 2) / kHts;
+#endif
     failed = failed || s->set_aec_value(s, lines);
     if (failed || s->status.aec_value != lines)
     {
-        ESP_LOGE(CAMERA_MANAGER_TAG, "OV3660: timing not set as configured (line length %d, %d lines per frame, exposure %d of %d lines)", kHts, kVts,
+        ESP_LOGE(CAMERA_MANAGER_TAG, "OV3660: timing not set as configured (line length %d, %d lines per frame, exposure %d of %d lines)", kHts, vts,
                  s->status.aec_value, lines);
         return;
     }
-    ESP_LOGI(CAMERA_MANAGER_TAG, "OV3660: line length %d, %d lines per frame, exposure %d lines", kHts, kVts, lines);
+    ESP_LOGI(CAMERA_MANAGER_TAG, "OV3660: line length %d, %d lines per frame, exposure %d lines", kHts, vts, lines);
 }
 #endif
 

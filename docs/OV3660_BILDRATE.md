@@ -234,6 +234,7 @@ Diese Zahlen gelten nur für diesen Diagnose-Build. Sie zeigen zweierlei: Wie vi
 - Die neue Option verursacht die Verluste nicht. Mit Sensor-Registern oder aus dem FFVR-Code heraus lassen sie sich nicht abstellen.
 - Ein Fix gehört in den gemeinsamen Treiber `components/esp32-camera` (alle Boards, Kategorie B) und ist nicht Teil dieser Arbeit (Abschnitt 9).
 - Für jede künftige Messung: Die Verlustrate eines einzelnen Streams sagt wenig. Vergleichen lassen sich Einstellungen und Builds nur über viele Stream-Starts.
+- Nachtrag (November): Test-Builds verändern die Verlustrate selbst. Mit dem VSYNC-Zähler läuft ein Zähler am XCLK-Pin, dessen Überlauf-Interrupt starr im Takt der Kamera kommt; mit Test-Builds verlor 1.3.1 an face bis 4 %, mit dem Produkt-Image praktisch nichts (`OV3660_XCLK_NIEDRIG.md`, 6.2). Zahlen aus Test-Builds in 4.1 und 6.2 gelten deshalb nur für diese Builds. Messverfahren ohne Test-Haken und den Einfluss des Sensor-Resets beschreibt `OV3660_XCLK_NIEDRIG.md`, 6.2. **[M]**, Übertragung auf die Test-Builds dieses Dokuments **[A]**
 
 ---
 
